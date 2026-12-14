@@ -1,0 +1,284 @@
+# Architecture
+
+How GTA VI: HAP PIZZA is put together — the boot flow, the render pipeline, the audio graph, the module map and the conventions that keep a 56-module vanilla-JS game maintainable.
+
+---
+
+## 1. Design Constraints
+
+| Constraint | Why |
+| --- | --- |
+| **No build step** | Every file is served as written. Edit → refresh. |
+| **No runtime dependencies beyond three.js r128** | One vendored `three.min.js`; everything else is hand-written. |
+| **No downloaded art or audio** | Textures are drawn on `<canvas>` at boot; audio is synthesized with Web Audio. |
+| **Global `GAME` namespace** | Each `<script>` adds one property (`GAME.city`, `GAME.audio`, …) and reads others. |
+| **ES5-compatible syntax** | `var`, `function`, no modules/imports — works in any browser that runs WebGL. |
+| **Graceful degradation** | Post-processing, touch controls, haptics and optional subsystems all no-op when unsupported. |
+
+Total payload: **~4 MB**, of which ~600 KB is three.js.
+
+---
+
+## 2. Boot Sequence
+
+`gta/index.html` loads the scripts in dependency order (libraries → utils → world → gameplay → `gfx-*` → `main.js`). `main.js` then runs a staged boot with progress updates:
+
+```
+main.js
+  ├─ create WebGLRenderer, scene, cameras, lights
+  ├─ GAME.city.build(scene)        roads, blocks, buildings, textures, colliders, height model
+  ├─ GAME.weather.build(scene)     sky, rain, clouds, lightning
+  ├─ GAME.fx.init(scene)           particles / effects
+  ├─ GAME.initPlayer()             avatar, spawn, save load
+  ├─ GAME.combat.initPickups()
+  ├─ GAME.missions.init()          story + courier jobs
+  ├─ GAME.tapes.init(scene)        collectibles
+  ├─ GAME.shops.init(scene)        shop interiors / doors
+  ├─ GAME.interiors.build()
+  ├─ GAME.landmarks.build()
+  ├─ GAME.hud.init()               HUD, title menu, pause menu, settings restore
+  ├─ GAME.controls.init()          keyboard, mouse, gamepad
+  ├─ GAME.photo / herald / share / multiplayer / coop / cinematics / …
+  ├─ GAME.initInput(canvas)
+  ├─ shader warm-up render
+  └─ GAME.hud.titleReady()         attract mode, title screen
+```
+
+Audio is **not** created at boot: `GAME.audio.init()` runs on the first pointer/key gesture (`titleGesture`) or on `GAME.startGame()`, which satisfies browser autoplay policy.
+
+The frame loop is a fixed-timestep accumulator (`accumulator += dt`, step ≈ 1/60 s) with subsystems updated in a fixed order — physics/movement first, then world AI, then audio, then HUD:
+
+```
+setListener → advanceDayCycle → weather → city → vehicles → peds → updatePlayer
+→ aircraft/combat/arsenal → police/army/sealife/streetlife/gangs/heist/business/
+  missions/guide/exporter/rc → multiplayer/royale/coop/… → tapes/isla/shops/
+  interiors/landmarks/robbery/derby/photo/cheats → fx → ambience.tick → herald →
+  dj → headlight → touch → hud → clearPressed
+```
+
+---
+
+## 3. Module Map
+
+### Core
+| File | Responsibility |
+| --- | --- |
+| `utils.js` | `GAME` root object, math helpers, RNG, `GeoBatch` geometry batcher, shared materials, sound RNG |
+| `main.js` | Renderer, cameras, loop, input dispatch, time-of-day, quality tiers, post-FX hook, pause/blur handling |
+| `controls.js` | Key rebinding, mouse look, sensitivity, FOV, gamepad mapping and prompts |
+| `touch.js` | On-screen joystick (fixed/floating), touch buttons, fullscreen/orientation helpers |
+| `haptics.js` | Vibration API wrapper with priority levels and persisted toggle |
+| `hud.js` | HUD, minimap/radar, big map, title & pause menus, settings modals, message feed, radio popup |
+
+### World & Rendering
+| File | Responsibility |
+| --- | --- |
+| `city.js` | Road grid, blocks, buildings, pavement slabs, colliders, procedural textures, `groundY`/`paveY`/`walkY`, window lights |
+| `isla.js` | Isla Verde (Madura): terrain, bridge, coast, gate unlock |
+| `interiors.js` | Enterable interiors and sheltered-state tracking |
+| `landmarks.js` | One landmark per district |
+| `weather.js` | Sky/fog colour, rain, clouds, mist, lightning |
+| `gfx-post.js` | 6-pass cinematic finishing pipeline (see §4) |
+| `gfx-ground.js` | Instanced contact shadows (see §5) |
+
+### Vehicles & Characters
+| File | Responsibility |
+| --- | --- |
+| `player.js` | Player state, on-foot movement, vehicle enter/exit (`sitIn`), camera, save/load |
+| `vehicles.js` | Vehicle specs, traffic spawning/AI, arcade handling, boats, helicopters, planes |
+| `aircraft.js` | Plane/gunship flight, rockets, parachute |
+| `peds.js` | Pedestrian spawning, walking, avoidance, pavement-aware ground placement |
+| `jetpack.js` | Jetpack propulsion system |
+| `aquatics.js` | Fishing, 3D diving, shipwreck, treasure |
+| `sealife.js` | Ambient boats, jet skis, marine life |
+
+### Gameplay
+| File | Responsibility |
+| --- | --- |
+| `missions.js` | Story missions, courier jobs, best-run records, stunt jumps |
+| `pizzaempire.js` | Outlet ownership, tiers, tills, vault, dashboard |
+| `shops.js` | Shops, purchases, doors |
+| `combat.js` | Weapons table, shooting/melee, pickups, damage |
+| `arsenal.js` | Weapon wheel, icons, ammo |
+| `police.js` | Wanted stars, pursuit AI, roadblocks |
+| `army.js` | Six-star military response |
+| `gangs.js` | Faction street presence |
+| `heist.js` | Endgame heist chain |
+| `robbery.js` | Shop hold-ups |
+| `derby.js` | Horse racing screens |
+| `minigames.js` | Street races and 1v1 duels |
+| `royale.js` | Malang Royale battle-royale mode |
+| `coop.js` / `splitscreen.js` / `multiplayer.js` | Local co-op, dynamic split-screen, multiplayer hooks |
+| `strangers.js` | Side favours from strangers |
+| `streetlife.js` | Ambient city events |
+| `business.js` | Passive businesses that pay |
+| `export.js` | Car export crane |
+| `rc.js` | RC toy-car side job |
+| `cheats.js` | Cheat codes |
+| `tapes.js` | 30 lost-tape collectibles → unlocks TAPE DECK FM |
+| `easteregg.js` | Hidden interiors and easter eggs |
+| `cinematics.js` / `scenes.js` | Camera cutscenes and dialogue scenes |
+| `photo.js` | Photo mode (film SLR framing, gallery) |
+| `share.js` | Result cards for sharing |
+| `guide.js` / `lola.js` / `cast.js` | Tutorial flow, guide character, cast faces/voices |
+| `herald.js` | Newspaper-style event feed |
+| `analytics.js` | Optional anonymous GoatCounter visit counting (no-op offline) |
+
+### Audio
+| File | Responsibility |
+| --- | --- |
+| `audio.js` | Web Audio graph, buses, synth primitives, radio stations, title pads, SFX |
+| `ambience.js` | Dynamic beds: city roar, passing cars, crowd, surf, gulls, crickets, footsteps, swimming |
+| `dj.js` | Station personalities, jingles, DJ talk, ads, ducking |
+| `tapes.js` | (also audio-adjacent) unlocks the secret station |
+
+---
+
+## 4. Render Pipeline
+
+three.js r128 has no addon `EffectComposer` bundled, so `gfx-post.js` implements its own minimal post stack on raw `WebGLRenderTarget`s and `ShaderMaterial`s.
+
+```
+scene ──► sceneRT (full res, RGBA8)
+             │
+             ├─► brightRT (¼ res, threshold pass)
+             │      └─► blurH ─► blurV (2 separable Gaussian passes, ¼ res)
+             │
+             └─► composite (fullscreen quad to screen)
+                   • base scene + bloom add
+                   • radial speed smear (strength from car.speed / moveSpeed)
+                   • chromatic fringe at screen edges
+                   • vignette
+                   • animated film grain
+                   • exposure + contrast
+```
+
+- **Modes:** `off` → plain `renderer.render`; `fx` → bloom + vignette + grain; `cinematic` → adds chromatic fringe, smear and stronger grade.
+- **Presets** live in `PRESET` inside `gfx-post.js`.
+- **Failure safety:** if render targets or shaders fail to compile, `active()` flips to false and `main.js` falls back to the plain render path on the same frame.
+- **Hooks:** `GAME.post.tick(dt, speed)` feeds speed; `GAME.post.punch()` is available for impact reactions; `GAME.post.setMode(mode)` / `cycle()` are wired to the settings row `#topt-post` and persisted as `GAME.prefs.post`.
+- Default mode is `fx` on desktop and `off` on touch devices.
+
+The scene itself stays cheap: geometry is merged into large vertex-coloured batches (`GeoBatch.addBox` / `addGroundQuad`), so the whole city draws in a few hundred calls.
+
+---
+
+## 5. Contact Shadows
+
+`gfx-ground.js` replaces a shadow map with one instanced draw call:
+
+- `InstancedBufferGeometry` + custom `ShaderMaterial`, with our own instanced attributes: `aPos` (vec3) and `aMisc` (vec4 = size, stretch, rotation, fade).
+- **Why not `InstancedMesh`:** it cannot carry per-instance alpha. A car mid-jump and a pedestrian standing still must not share one darkness.
+- **Budget:** 192 instances; reach 92 m desktop / 48 m touch. The player is placed first, so the budget trims the far end first.
+- **Height fade:** `1 - gap/8` — a jumping car loses its shadow as it lifts.
+- **Surface-aware offset:** `groundUnder(x, z, y)` queries `city.groundY` and `city.paveY`. A pavement stands 18 cm proud of the road; a shadow laid at street level under a pedestrian on the kerb would be buried inside the slab. Offsets are per surface (+0.045 over asphalt, +0.014 over pavement) with `polygonOffset` to avoid distant z-fighting.
+- Car blobs rotate to `car.heading` and stretch to `spec.l / spec.w`.
+
+Related fix in `city.js` / `peds.js`: pavements are indexed at build time into a 16 m bucket grid (`city.paveY(x, z)`), and `city.walkY(x, z)` returns the higher of road and pavement — pedestrians now stand *on* kerbs instead of sinking into them.
+
+---
+
+## 6. Procedural Textures
+
+All created in `city.js` with `document.createElement('canvas')`, uploaded once, then released:
+
+| Texture | Size | Contents |
+| --- | --- | --- |
+| `asphaltCanvas()` | 512² | fine grain, coarse chips, tar patches, wandering cracks |
+| `roadSheenCanvas()` | 256² | tyre-polished lanes + puddles (used as `specularMap`) |
+| `pavingCanvas()` | 256² | 4×4 slab grid, per-slab shade, grain, joints |
+| window/facade maps | small | lit/unlit window patterns; window-light shader ramps with time of day |
+
+`GeoBatch.addGroundQuad(cx, y, cz, sx, sz, rotY, color, tile)` writes **world-space UVs** (`tile` = metres per repeat) so an 800 m road tiles correctly. `GeoBatch.addBox(..., uvScale, shift, topToo)` collapses top/bottom faces to one texel for buildings (roofs shouldn't print windows), while `topToo = true` keeps UVs on a pavement's top face.
+
+---
+
+## 7. Audio Graph
+
+Everything is synthesized — there are no audio files.
+
+```
+oscillators / noise buffers / convolver
+        │
+   ┌────┴─────────────────────────────┐
+   │                                  │
+ sfxBus (0.72)                  radioBus (radioVol)
+   │                                  │
+   │                          musicDuck (DJ ducking)
+   │                                  │
+   │                             talkBus (DJ voice)
+   └──────────┬───────────────────────┘
+         sfxSwitch / musicSwitch        (MUSIC / SFX toggles)
+                   │
+                master (0.8, 0 when muted)
+                   │
+          DynamicsCompressor (limiter)
+                   │
+              destination
+```
+
+- **Spatialisation:** `panAt(x, z)` projects world positions onto the camera's right vector; `spatialBus(x, z, life)` creates a `StereoPannerNode` that disconnects after `life + 0.3 s` so the graph does not grow.
+- **Radio:** `audio.js` holds the station definitions (chords, bass, melody, per-step `play()` callbacks). A 90 ms scheduler looks 0.25 s ahead and schedules steps onto `radioBus` / `verb`. `dj.js` supplies jingles, DJ talk and ducking.
+- **Title pads:** slow detuned sine chords through `musicSwitch`, started on the first gesture and faded out when the game starts.
+- **Ambience:** `ambience.js` builds a persistent voice graph lazily on first tick — brown-noise city bed, passing-car oscillators, crowd band, surf, gulls, crickets, footstep one-shots chosen by surface.
+- **Mute semantics:** `muted` (master), `musicOn` (radio + pads), `sfxOn` (everything else). All three are persisted in `GAME.prefs` and restored in `hud.init()`.
+
+---
+
+## 8. Input Model
+
+All devices feed the same action codes (`KeyW`, `KeyF`, `Space`, …):
+
+- **Keyboard:** `main.js` `keydown` → `GAME.onKeyDown(code)` → gameplay handlers; `controls.js` handles remapping and labels.
+- **Mouse:** pointer lock for look; `mousedown` → combat/aim.
+- **Gamepad:** `controls.js` polls `navigator.getGamepads()` and translates buttons/axes into the same codes and prompts (`promptOnPad()` swaps key hints for pad hints).
+- **Touch:** `touch.js` renders a virtual joystick and action buttons, dispatching the same codes.
+
+---
+
+## 9. Save System
+
+- Key: `localStorage['neonMayhemSave']`.
+- Shape (all fields optional, read defensively):
+
+```json
+{
+  "cash": 225915,
+  "bests": { "courier0": 22.9, "hit0": 31.0 },
+  "prefs": {
+    "safehouses": ["sitirejo"], "outfit": { }, "quality": "high",
+    "post": "fx", "muted": false, "musicOff": false, "sfxOff": false,
+    "noShake": false, "timeMode": "auto", "tapes": { }
+  },
+  "health": 100, "armor": 0,
+  "loadout": { "bat": 1, "pistol": 24 },
+  "currentWeapon": "pistol"
+}
+```
+
+- `player.js` `loadSave()` restores state; `GAME.save()` writes it (called by purchases, settings toggles, autosave heartbeat every ~10 s and on key events).
+- `export.js` / `share.js` add a portable export/import string that copies `GAME.SAVE_KEYS`.
+- Mute state is saved too — if the game starts silent, check **Pause → 🔊 SOUND**, press **M**, or look at **Pengaturan → Audio**.
+
+---
+
+## 10. Performance & Quality
+
+- **Quality tiers** (`main.js` `QUALITY`): `high` (res 1.0, fog 1.0, crowd 1.0, far 500), `medium` (0.8 / 0.85 / 0.75 / 340), `low` (0.55 / 0.65 / 0.45 / 180).
+- **Adaptive crowd budget:** `GAME.perf` tracks frame time and trims traffic/pedestrian budgets before dropping visual quality.
+- **Renderer:** `setPixelRatio` capped per quality tier and device; `powerPreference: 'high-performance'`.
+- **Post-FX** degrades to plain rendering on failure and defaults to `off` on touch.
+- **Reference numbers** (desktop, 1280×720): 270–295 draw calls, ~179k triangles, 47 textures, 27 programs, 961 geometries.
+
+---
+
+## 11. Conventions for Contributors
+
+1. **One file = one subsystem.** Attach to `GAME.<name>`; return a public object with getters for state and explicit functions for mutations.
+2. **Read `GAME.prefs` defensively:** `GAME.prefs = GAME.prefs || {}` before writing.
+3. **Never assume the HUD exists** during boot — guard with `if (GAME.hud && GAME.hud.message)`.
+4. **World coordinates:** +x east toward the ocean, +z south; y up. Roads on a grid in `city.js`; the player's focus point is `GAME.focus()`.
+5. **Geometry:** batch static meshes through `GeoBatch`; avoid one `Mesh` per box.
+6. **Scripts:** add `<script src="js/yourfile.js?v=YYYYMMDDx"></script>` in `gta/index.html` before `main.js`; bump the query when editing to bypass browser cache.
+7. **Frame budget:** anything running every frame must be allocation-free or heavily throttled (use timers / squared distances / bucket grids).
+8. **Testing:** `node --check <file>.js` for syntax; run the game in Chrome and keep the console clean. The only expected console error offline is the dead `/api/gta-ws` WebSocket endpoint.
