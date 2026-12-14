@@ -22,7 +22,7 @@
 
 Everything runs from static files: **plain JavaScript + three.js r128**, all textures and audio generated at runtime. Clone it, start any static file server, and you are playing in seconds.
 
-> **Zero build step · Zero external requests · ~4 MB total · 56 JS modules · ~50k lines**
+> **Zero build step · Zero external requests · ~4 MB total · 57 JS modules · ~50k lines**
 
 ---
 
@@ -51,7 +51,9 @@ Everything runs from static files: **plain JavaScript + three.js r128**, all tex
 - **Courier missions** with timers and best-run records, story intro and mission chains
 - **Pizza Empire** business sim — buy outlets, upgrade tiers, collect the till
 - **Malang Royale** battle-royale mode, **split-screen**, **co-op** and LAN-style multiplayer hooks
-- Police wanted system (stars, cruisers, roadblocks), army, heists, robberies, derby, races, minigames
+- Police wanted system with **GTA 6 star states** (responding / searching / active) and **hot crime scenes** that reopen when you return
+- Army, heists, robberies, derby, races, local minigames
+- Lucky Gull casino: Lucky Wheel, horse betting, plus **blackjack, American roulette and slots** with real table rules
 - Shops, safehouses, wardrobe/outfits, weapon wheel, combat, pickups and cheats
 - **Lost Tapes** collectibles — find all 30 to unlock the secret pirate radio station *TAPE DECK FM*
 - **Photo mode**, map with route plotting, guide character (Lola), news herald, easter eggs
@@ -176,14 +178,14 @@ gta-pizza/
 │       ├── dj.js · tapes.js     # radio personality & collectible station
 │       ├── missions.js          # story + courier jobs
 │       ├── pizzaempire.js       # business simulation
-│       ├── shops.js · interiors.js · landmarks.js
+│       ├── shops.js · casino.js · interiors.js · landmarks.js
 │       ├── police.js · army.js · gangs.js · combat.js · arsenal.js
 │       ├── aircraft.js · aquatics.js · sealife.js
 │       ├── weather.js           # rain, clouds, lightning, mist
 │       ├── gfx-post.js          # cinematic post-processing pipeline
 │       ├── gfx-ground.js        # instanced contact shadows
 │       ├── hud.js · controls.js · touch.js · haptics.js
-│       └── …                    # 56 gameplay & support modules
+│       └── …                    # 57 gameplay & support modules
 ├── .gitignore
 └── README.md
 ```

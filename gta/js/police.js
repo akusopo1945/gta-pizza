@@ -3,6 +3,10 @@ GAME.police = (function () {
   var heat = 0, lastSeen = 0, pinTimer = 0, grabTimer = 0, haulTimer = 0, lastCrime = -99;
   var peak = 0;   // the most stars this run of heat has reached (the papers notice a big one slipped)
   var crimeCooldown = {};
+  // A crime scene stays hot after the pursuit ends. Walk back into it and
+  // the file reopens — the GTA 6 rule, and a good reason not to stash a car
+  // on the corner where you lost the cruisers.
+  var hotScenes = [];
   var roadblockT = 0, spikes = [], announcedArmy = false;
   // What each star COSTS, in offences. The gaps used to be 50/70/90/110/120
   // against a 70-heat pedestrian death, so every level was one more body: run
@@ -99,6 +103,7 @@ GAME.police = (function () {
     if (capStar < 5) heat = Math.min(heat, THRESH[capStar + 1] - 8);
     lastSeen = 0;
     sighted();   // a witness puts them back on you
+    markScene(pos, stars());
     var after = stars();
     if (after > before) { GAME.hud.wantedChanged(after); if (after >= 3) GAME.track('wanted-' + after); }
   }
@@ -122,6 +127,7 @@ GAME.police = (function () {
     heat = Math.min(HEAT_CEIL, heat);
     lastSeen = 0;
     sighted();
+    markScene(pos, stars());
     if (stars() > before) GAME.hud.wantedChanged(stars());
   }
 
@@ -255,6 +261,46 @@ GAME.police = (function () {
     var f = GAME.focus();
     spotted = true;
     knownX = searchX = f.x; knownZ = searchZ = f.z; searchT = 0;
+  }
+  function markScene(pos, level) {
+    if (!pos) return;
+    var now = GAME.time, i, s;
+    for (i = 0; i < hotScenes.length; i++) {
+      s = hotScenes[i];
+      if (U.dist2(s.x, s.z, pos.x, pos.z) < 28 * 28) {
+        s.t = now; s.stars = Math.max(s.stars, level); s.armed = true;
+        return;
+      }
+    }
+    hotScenes.push({ x: pos.x, z: pos.z, t: now, stars: level, armed: true });
+    if (hotScenes.length > 8) hotScenes.shift();
+  }
+  // Three states, as in GTA 6: a report nobody has answered yet, a search
+  // around the last sighting, and an active pursuit. The HUD colours them
+  // outlined white / white / red instead of one flat gold row.
+  function wantedStatus() {
+    var n = stars();
+    if (!n) return 'clear';
+    if (spotted) return 'active';
+    return GAME.time - lastCrime < 8 ? 'respond' : 'search';
+  }
+  function checkHotScenes() {
+    if (GAME.player.state !== 'alive') return;
+    var now = GAME.time, f = GAME.focus(), i, s, near;
+    for (i = 0; i < hotScenes.length; i++) {
+      s = hotScenes[i];
+      if (now - s.t > 180) { hotScenes.splice(i--, 1); continue; }
+      near = U.dist2(f.x, f.z, s.x, s.z) < 22 * 22;
+      if (!near) { s.armed = true; continue; }
+      if (!s.armed || now - s.t < 6) continue;
+      s.armed = false; s.t = now;
+      heat = THRESH[1] + 10;
+      lastCrime = now; lastSeen = 0;
+      sighted();
+      GAME.hud.wantedChanged(1);
+      if (GAME.hud.message) GAME.hud.message('TKP masih panas — polisi kembali!', 3);
+      break;
+    }
   }
   function huntX() { return spotted ? GAME.focus().x : searchX; }
   function huntZ() { return spotted ? GAME.focus().z : searchZ; }
@@ -1141,6 +1187,8 @@ GAME.police = (function () {
     }
     var P = GAME.player;
     var s = stars();
+    if (s === 0 && heat < THRESH[1]) checkHotScenes();
+    if (GAME.hud && GAME.hud.wantedStatus) GAME.hud.wantedStatus(wantedStatus());
 
     // lightbar flash on all police cars
     var flashOn = (GAME.time * 8 | 0) % 2 === 0;
@@ -1407,6 +1455,8 @@ GAME.police = (function () {
 
   return {
     get wanted() { return stars(); },
+    get status() { return wantedStatus(); },
+    get hotScenes() { return hotScenes.slice(); },
     MAX_STARS: MAX_STARS,
     // (the suite plays the chase as it was, at a polite distance; its
     // tactics group turns the ramming, the PIT and the boxing back on)

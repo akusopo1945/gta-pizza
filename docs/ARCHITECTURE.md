@@ -1,6 +1,6 @@
 # Architecture
 
-How GTA VI: HAP PIZZA is put together — the boot flow, the render pipeline, the audio graph, the module map and the conventions that keep a 56-module vanilla-JS game maintainable.
+How GTA VI: HAP PIZZA is put together — the boot flow, the render pipeline, the audio graph, the module map and the conventions that keep a 57-module vanilla-JS game maintainable.
 
 ---
 
@@ -98,9 +98,10 @@ setListener → advanceDayCycle → weather → city → vehicles → peds → u
 | `missions.js` | Story missions, courier jobs, best-run records, stunt jumps |
 | `pizzaempire.js` | Outlet ownership, tiers, tills, vault, dashboard |
 | `shops.js` | Shops, purchases, doors |
+| `casino.js` | Pure blackjack/roulette/slots rules (ported from LEONIDA) + Lucky Gull table overlay |
 | `combat.js` | Weapons table, shooting/melee, pickups, damage |
 | `arsenal.js` | Weapon wheel, icons, ammo |
-| `police.js` | Wanted stars, pursuit AI, roadblocks |
+| `police.js` | Wanted stars with responding/searching/active states, hot crime scenes, pursuit AI, roadblocks |
 | `army.js` | Six-star military response |
 | `gangs.js` | Faction street presence |
 | `heist.js` | Endgame heist chain |
@@ -267,7 +268,15 @@ All devices feed the same action codes (`KeyW`, `KeyF`, `Space`, …):
 
 ---
 
-## 10. Performance & Quality
+## 10. Casino & Wanted States
+
+- **Casino rules** live in `casino.js` as pure ES5: a 6-deck shoe (reshuffle at 25 %), dealer stands on soft 17, natural pays 3:2, one split, double on two cards; American roulette with `0` and `00` and the real pocket order; weighted three-reel slots at ~92 % RTP. Every random source is injected, so the rules are deterministic under test. The Lucky Gull overlay calls `GAME.addCash`, so cash, HUD and save update through one path.
+- **Wanted states** are a separate channel from the star count. `police.status` returns `respond` (report dispatched), `search` (lost sight, hunting the last known spot) or `active` (a unit has eyes on you); `hud.wantedStatus` paints them outlined white / white / red. The count still comes from `heat`.
+- **Hot crime scenes** are stored with a timestamp and an `armed` flag. Cooling the stars does not erase them; returning within 22 m after six seconds reopens a one-star case. They fade off both maps after 180 s.
+
+---
+
+## 11. Performance & Quality
 
 - **Quality tiers** (`main.js` `QUALITY`): `high` (res 1.0, fog 1.0, crowd 1.0, far 500), `medium` (0.8 / 0.85 / 0.75 / 340), `low` (0.55 / 0.65 / 0.45 / 180).
 - **Adaptive crowd budget:** `GAME.perf` tracks frame time and trims traffic/pedestrian budgets before dropping visual quality.
@@ -279,7 +288,7 @@ All devices feed the same action codes (`KeyW`, `KeyF`, `Space`, …):
 
 ---
 
-## 11. Conventions for Contributors
+## 12. Conventions for Contributors
 
 1. **One file = one subsystem.** Attach to `GAME.<name>`; return a public object with getters for state and explicit functions for mutations.
 2. **Read `GAME.prefs` defensively:** `GAME.prefs = GAME.prefs || {}` before writing.

@@ -421,6 +421,11 @@ GAME.shops = (function () {
   }
   function casinoItems() {
     return [
+      // Tables first: the wheel is still down the hall, but the games with
+      // actual rules are what make the chips mean something.
+      { id: 'game_blackjack', name: 'BLACKJACK MEJA', ds: 'Enam dek, dealer berdiri di 17, blackjack bayar 3:2.', price: 0, noPrice: true, verb: 'MAIN' },
+      { id: 'game_roulette', name: 'ROULETTE AMERIKA', ds: 'Merah/hitam, lusin, kolom, atau lurus. Ada 0 dan 00.', price: 0, noPrice: true, verb: 'MAIN' },
+      { id: 'game_slots', name: 'MESIN SLOTS', ds: 'Tiga gulungan, satu garis. Berlian itu jackpot.', price: 0, noPrice: true, verb: 'MAIN' },
       { id: 'bet100', name: 'SPIN THE WHEEL · $100', ds: 'Mostly it eats your money. Mostly.', price: 100, verb: 'SPIN' },
       { id: 'bet500', name: 'SPIN THE WHEEL · $500', ds: 'Now it’s interesting.', price: 500, verb: 'SPIN' },
       { id: 'bet2000', name: 'SPIN THE WHEEL · $2,000', ds: 'The gull always wins. Probably.', price: 2000, verb: 'SPIN' }
@@ -2228,7 +2233,15 @@ GAME.shops = (function () {
       case 'safehouse': buySafehouse(openShop, id); break;
       case 'showroom': buyShowroom(openShop, id); break;
       case 'bribe': buyBribe(id); break;
-      case 'casino': spinWheel(it.price); break;
+      case 'casino':
+        // The table games own their own overlay and chip flow; the wheel
+        // keeps the old stake-in-price path below.
+        if (id.indexOf('game_') === 0) {
+          GAME.casino.open(id.slice(5));
+          return true;
+        }
+        spinWheel(it.price);
+        break;
       case 'bar': buyBar(id); break;
       case 'wardrobe': buyDress(id, true); break;
       case 'chopshop': buyChopshop(id); break;

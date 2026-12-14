@@ -13,7 +13,7 @@ GAME.hud = (function () {
   var radioT = 0;
   // the star count as the HUD last drew it, so wantedChanged can tell going up
   // from coming down — nothing that calls it passes the level you were on
-  var wantedShown = 0;
+  var wantedShown = 0, wantedStatusNow = 'clear';
   var mapBuffer = null, MAP_S = 0.5, MAP_OX = 520, MAP_OY = 560;
   var MAP_W = 1020, MAP_H = 560;   // world -520..1520 by -560..560, at 0.5 px/m
   var dmgFlash = null;
@@ -862,6 +862,19 @@ GAME.hud = (function () {
       g.fill();
       g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke();
     }
+    // a crime scene stays on the map after the stars go away: return to it
+    // and the file reopens (police.js checkHotScenes)
+    if (catVis('police') && GAME.police && GAME.police.hotScenes.length) {
+      var hot = GAME.police.hotScenes;
+      for (var hi = 0; hi < hot.length; hi++) {
+        var age = GAME.time - hot[hi].t;
+        g.strokeStyle = 'rgba(255,96,60,' + U.clamp(0.85 - age / 240, 0.15, 0.85).toFixed(2) + ')';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(w2mx(hot[hi].x), w2my(hot[hi].z), 11 * mapZoom * (1 + 0.12 * Math.sin(GAME.time * 4 + hi)), 0, Math.PI * 2);
+        g.stroke();
+      }
+    }
     // active mission route
     var mroute = catVis('objective') ? GAME.missions.getRoutePoints() : null;
     if (mroute && mroute.length) {
@@ -1519,6 +1532,19 @@ GAME.hud = (function () {
     var pois = GAME.city.pois, pi;
     if (catVis('hospital')) for (pi = 0; pi < pois.hospitals.length; pi++) blip(pois.hospitals[pi].x, pois.hospitals[pi].z, HOSPITAL_HEX, 3);
     if (catVis('police')) for (pi = 0; pi < pois.stations.length; pi++) blip(pois.stations[pi].x, pois.stations[pi].z, '#5aa0ff', 3);
+    if (catVis('police') && GAME.police && GAME.police.hotScenes.length) {
+      var hotR = GAME.police.hotScenes, rimR = 80 / zoom, hx, hz, hl;
+      for (var hr = 0; hr < hotR.length; hr++) {
+        hx = (hotR[hr].x - px) * MAP_S; hz = (hotR[hr].z - pz) * MAP_S;
+        hl = Math.sqrt(hx * hx + hz * hz);
+        if (hl > rimR) { hx *= rimR / hl; hz *= rimR / hl; }
+        g.strokeStyle = 'rgba(255,100,60,' + U.clamp(0.9 - (GAME.time - hotR[hr].t) / 200, 0.2, 0.9).toFixed(2) + ')';
+        g.lineWidth = 1.8 / zoom;
+        g.beginPath();
+        g.arc(hx, hz, (5 + 1.4 * Math.sin(GAME.time * 5 + hr)) / zoom, 0, Math.PI * 2);
+        g.stroke();
+      }
+    }
     if (catVis('respray')) for (pi = 0; pi < pois.resprays.length; pi++) blip(pois.resprays[pi].door.x, pois.resprays[pi].door.z, '#c86bff', 3);
     if (catVis('airport')) landmark(GAME.city.airport.apron.x, GAME.city.airport.apron.z);
     var pads = shownHelipads();
@@ -2143,16 +2169,21 @@ GAME.hud = (function () {
     },
     cashChanged: function () { targetCash = GAME.player.cash; },
     wantedChanged: function (n) {
-      var spans = el['wanted-stars'].children;
-      for (var i = 0; i < spans.length; i++) spans[i].className = i < n ? 'lit' : '';
       // Both police.js paths already funnel through here, so this is the one
       // place that sees every change — but neither of them passes the level
       // you were ON, and the direction is the whole message. Keep it here.
-      if (n > wantedShown) GAME.haptics.wantedUp(n);
+      var rising = n > wantedShown;
+      if (rising) GAME.haptics.wantedUp(n);
       // the first star, and the first time it is three: what they mean
-      if (n > wantedShown && GAME.lola && GAME.started) GAME.lola.first(n >= 3 ? 'stars3' : 'star');
+      if (rising && GAME.lola && GAME.started) GAME.lola.first(n >= 3 ? 'stars3' : 'star');
       else if (n === 0 && wantedShown > 0) GAME.haptics.wantedClear();
       wantedShown = n;
+      // Police.js calls wantedStatus() every frame, but a star can arrive on
+      // the same tick as the crime. Ask for the state now instead of painting
+      // one stale frame of clear gold.
+      if (n === 0) wantedStatusNow = 'clear';
+      else if (GAME.police && GAME.police.status) wantedStatusNow = GAME.police.status;
+      paintWantedStatus();
     },
     setWeapon: function (name, ammo, iconSvg) {
       if (!el['weapon-line']) return; // may fire before the HUD is wired up
@@ -2374,6 +2405,23 @@ GAME.hud = (function () {
       return n;
     }
   });
+  // GTA 6's star states: outlined white = responding, white = searching,
+  // red = they have eyes on you. Count and colour are separate channels so
+  // a pursuit that loses sight goes quiet without dropping a star first.
+  function paintWantedStatus() {
+    var box = el['wanted-stars'];
+    if (!box) return;
+    var spans = box.children, i;
+    for (i = 0; i < spans.length; i++) {
+      spans[i].className = i < wantedShown ? 'lit ' + (wantedStatusNow === 'clear' ? '' : wantedStatusNow) : '';
+    }
+  }
+  api.wantedStatus = function (status) {
+    if (status === wantedStatusNow) return false;
+    wantedStatusNow = status || 'clear';
+    paintWantedStatus();
+    return true;
+  };
   return api;
 })();
 
