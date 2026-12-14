@@ -150,8 +150,11 @@ scene ──► sceneRT (full res, RGBA8)
                    • chromatic fringe at screen edges
                    • vignette
                    • animated film grain
+                   • rain-on-lens beads / tails (uniform from weather.rain)
                    • exposure + contrast
 ```
+
+The post chain runs for the single-player view. `splitscreen.js` takes over only when a second viewport is actually active; its mere presence no longer bypasses post-FX.
 
 - **Modes:** `off` → plain `renderer.render`; `fx` → bloom + vignette + grain; `cinematic` → adds chromatic fringe, smear and stronger grade.
 - **Presets** live in `PRESET` inside `gfx-post.js`.
@@ -270,6 +273,7 @@ All devices feed the same action codes (`KeyW`, `KeyF`, `Space`, …):
 - **Adaptive crowd budget:** `GAME.perf` tracks frame time and trims traffic/pedestrian budgets before dropping visual quality.
 - **Adaptive resolution:** once the crowd budget reaches its floor and frames still exceed ~25 ms, `GAME.perf` steps `GAME.renderScale` down (floor 0.72) with a 3 s cooldown; it climbs back only below ~17 ms. Changes go through `GAME.handleResize`, so post-FX render targets follow the drawing buffer.
 - **Renderer:** one `GAME.renderDpr()` helper combines device cap, quality tier and adaptive scale; resize no longer resets the tier's resolution. `powerPreference: 'high-performance'`.
+- **Hit-stop:** a rising `GAME.cameraShake` above 0.45 holds the sim for 35–90 ms while rendering, HUD and audio continue. A cooldown is implicit — the held clock gives the shake no new samples to retrigger on. Skipped with `SHAKE: OFF`.
 - **Post-FX** degrades to plain rendering on failure and defaults to `off` on touch.
 - **Reference numbers** (desktop, 1280×720): 270–295 draw calls, ~179k triangles, 47 textures, 27 programs, 961 geometries.
 

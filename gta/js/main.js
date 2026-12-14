@@ -1114,6 +1114,24 @@
     if (guard === most) accumulator = 0;
     return guard;
   }
+
+  // A big hit holds the world still for a heartbeat while the frame, the HUD
+  // and every audio voice carry on. The camera already reports the impact as
+  // a rising cameraShake, so this reads that instead of adding a fourth
+  // damage callback to maintain. A small rise is just a kerb; only a real
+  // jump counts, and a run of them cannot chain while the clock is held.
+  GAME.hitStop = 0;
+  GAME.hitStopCount = 0;
+  var stopShakePrev = 0;
+  function maybeHitStop() {
+    var s = GAME.cameraShake || 0;
+    if (!(GAME.prefs && GAME.prefs.noShake) && s > 0.45 && s > stopShakePrev + 0.18) {
+      GAME.hitStop = Math.min(0.09, 0.035 + s * 0.05);
+      GAME.hitStopCount++;
+    }
+    stopShakePrev = s < 0.05 ? 0 : s;
+  }
+
   var lastWinW = 0, lastWinH = 0;
   function loop(now) {
     requestAnimationFrame(loop);
@@ -1145,7 +1163,9 @@
       if (!GAME.test.held) {
         GAME.perf.sample(rawMs);
         GAME.perf.update(real);
-        runSim(real);
+        maybeHitStop();
+        if (GAME.hitStop > 0) GAME.hitStop = Math.max(0, GAME.hitStop - real);
+        else runSim(real);
       }
     } else {
       // behind pause, the map, a shop or a result card nothing ticks, so
@@ -1175,7 +1195,11 @@
       if (PP) spd = PP.inCar && PP.car ? Math.abs(PP.car.speed || 0) : Math.abs(PP.moveSpeed || 0);
       GAME.post.tick(real, spd);
     }
-    if (GAME.splitscreen) {
+    // splitscreen.js always exists; calling it on a merged view drew the
+    // frame straight to the canvas and quietly bypassed the whole post chain.
+    // Let the single-player frame go through GAME.post, and keep the dual
+    // viewport path only when a second player is actually on screen.
+    if (GAME.splitscreen && GAME.splitscreen.isSplit()) {
       GAME.splitscreen.render(renderer, real);
     } else if (!(GAME.post && GAME.post.active() && GAME.post.render(renderer, GAME.scene, GAME.cameraObj))) {
       // the composite falls through to a plain draw whenever it is off,

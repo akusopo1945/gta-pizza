@@ -2062,6 +2062,7 @@ function updateCamera(dt) {
     var lookAhead = (aiming ? 4 : 0) + tight * 3;
     GAME.cameraObj.lookAt(fx + Math.sin(cam.yaw) * lookAhead, lookY, fz + Math.cos(cam.yaw) * lookAhead);
   }
+  var overlay = GAME.paused || GAME.mapOpen || GAME.shopOpen || GAME.shareOpen || GAME.lolaOpen || GAME.sceneOpen || !GAME.started || P.state !== 'alive';
   // ---- lens: the picture opens up with speed and punches on impact ----
   // Base FOV is the player's own setting (controls.js); only the game camera
   // touches it here. Cutscenes, the sniper scope and the dive camera return
@@ -2080,7 +2081,6 @@ function updateCamera(dt) {
     } else {
       speedNow = Math.max(0, P.moveSpeed || 0);
     }
-    var overlay = GAME.paused || GAME.mapOpen || GAME.shopOpen || GAME.shareOpen || GAME.lolaOpen || GAME.sceneOpen || !GAME.started || P.state !== 'alive';
     var targetFov = baseFov;
     if (!overlay) {
       var sk = U.clamp(speedNow / 40, 0, 1);
@@ -2104,6 +2104,19 @@ function updateCamera(dt) {
     GAME.cameraObj.rotateX((Math.random() - 0.5) * 0.040 * tq);
     GAME.cameraObj.rotateY((Math.random() - 0.5) * 0.035 * tq);
   }
+  // The car already rolls its body under cornering load; give the lens a
+  // third of that roll so the weight transfer is felt as well as seen. It
+  // eases out on release and never touches bikes, aircraft, overlays or a
+  // player who asked for no camera motion.
+  var wantRoll = 0;
+  if (P.inCar && P.car && !overlay && !(GAME.prefs && GAME.prefs.noShake)) {
+    var sp = P.car.spec;
+    if (!sp.heli && !sp.plane && !sp.bike && !sp.rc) {
+      wantRoll = U.clamp((P.car.mesh && P.car.mesh.rotation.z) || 0, -0.14, 0.14) * 0.32;
+    }
+  }
+  cam.rollSmooth = cam.rollSmooth === undefined ? wantRoll : U.damp(cam.rollSmooth, wantRoll, 4.5, dt);
+  if (Math.abs(cam.rollSmooth) > 0.0005) GAME.cameraObj.rotateZ(cam.rollSmooth);
   // one too many: the picture leans and drifts (not with SHAKE: OFF — the
   // colours still run, but nothing moves that you did not move)
   var dl = drunkLevel();

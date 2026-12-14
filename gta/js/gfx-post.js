@@ -32,8 +32,8 @@ GAME.post = (function () {
   // for the screenshots and the people who like their games graded.
   var PRESET = {
     off: null,
-    fx: { bloom: 0.85, threshold: 0.62, knee: 0.32, vignette: 0.42, grain: 0.035, aberration: 0.0016, contrast: 0.10, exposure: 1.02, smear: 1.0 },
-    cinematic: { bloom: 1.25, threshold: 0.55, knee: 0.40, vignette: 0.68, grain: 0.075, aberration: 0.0040, contrast: 0.20, exposure: 1.05, smear: 1.5 }
+    fx: { bloom: 0.85, threshold: 0.62, knee: 0.32, vignette: 0.42, grain: 0.035, aberration: 0.0016, contrast: 0.10, exposure: 1.02, smear: 1.0, rain: 0.7 },
+    cinematic: { bloom: 1.25, threshold: 0.55, knee: 0.40, vignette: 0.68, grain: 0.075, aberration: 0.0040, contrast: 0.20, exposure: 1.05, smear: 1.5, rain: 1.0 }
   };
 
   var renderer = null, mode = 'fx', failed = false;
@@ -46,6 +46,7 @@ GAME.post = (function () {
   // driven from the frame: how fast the player is actually moving, and a
   // smoothed version so the smear eases instead of snapping with the throttle
   var speed01 = 0, speedSmooth = 0, t = 0;
+  var wetSmooth = 0;    // rain on the lens, eased so a passing shower is not a switch
   var shakePunch = 0;   // a one-frame kick from an impact, decays on its own
 
   var VERT = [
@@ -101,6 +102,8 @@ GAME.post = (function () {
     'uniform float smear;',
     'uniform float time;',
     'uniform float speed;',
+    'uniform float wet;',
+    'uniform float rain;',
     'varying vec2 vUv;',
     '',
     'float hash(vec2 p) {',
@@ -146,6 +149,21 @@ GAME.post = (function () {
     '    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));',
     '    col += n * grain * (1.0 - smoothstep(0.35, 1.0, luma));',
     '  }',
+    '  // Rain on the lens, not on the road: small beads and their tails creep',
+    '  // down the outside of the frame. One hash and no extra scene sample, so',
+    '  // a downpour costs the same as a dry night.',
+    '  float w = wet * rain;',
+    '  if (w > 0.002) {',
+    '    float edge = smoothstep(0.14, 0.72, r);',
+    '    vec2 cell = vec2(floor(uv.x * 34.0), floor((uv.y + time * 0.28) * 20.0));',
+    '    vec2 f = vec2(fract(uv.x * 34.0), fract((uv.y + time * 0.28) * 20.0)) - 0.5;',
+    '    float on = step(0.955 - 0.10 * w, hash(cell));',
+    '    float bead = 1.0 - smoothstep(0.10, 0.34, length(vec2(f.x * 2.6, f.y * 1.3)));',
+    '    float tail = smoothstep(-0.08, 0.06, f.y) * (1.0 - smoothstep(0.06, 0.5, f.y));',
+    '    float trail = (1.0 - smoothstep(0.035, 0.10, abs(f.x))) * tail;',
+    '    float mark = (bead + trail * 0.45) * on * edge * w;',
+    '    col = mix(col, col * 0.78 + vec3(0.12, 0.15, 0.20), clamp(mark * 0.30, 0.0, 0.30));',
+    '  }',
     '  gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);',
     '}'
   ].join('\n');
@@ -186,7 +204,8 @@ GAME.post = (function () {
           texel: { value: new THREE.Vector2(1, 1) },
           bloom: { value: 0.85 }, vignette: { value: 0.42 }, grain: { value: 0.035 },
           aberration: { value: 0.0016 }, contrast: { value: 0.1 }, exposure: { value: 1.02 },
-          smear: { value: 1 }, time: { value: 0 }, speed: { value: 0 }
+          smear: { value: 1 }, time: { value: 0 }, speed: { value: 0 },
+          wet: { value: 0 }, rain: { value: 0.7 }
         },
         vertexShader: VERT, fragmentShader: COMPOSITE, depthTest: false, depthWrite: false
       });
@@ -229,6 +248,7 @@ GAME.post = (function () {
     u.contrast.value = p.contrast;
     u.exposure.value = p.exposure;
     u.smear.value = p.smear;
+    u.rain.value = p.rain || 0;
     if (brightMat) {
       brightMat.uniforms.threshold.value = p.threshold;
       brightMat.uniforms.knee.value = p.knee;
@@ -287,6 +307,10 @@ GAME.post = (function () {
     var target = Math.min(1, Math.max(0, (metresPerSecond || 0) / 32));
     var k = target > speedSmooth ? 1 - Math.exp(-dt * 4.5) : 1 - Math.exp(-dt * 1.8);
     speedSmooth += (target - speedSmooth) * k;
+    var wetTarget = (GAME.weather && GAME.weather.rain) || 0;
+    var wk = wetTarget > wetSmooth ? 1 - Math.exp(-dt * 3) : 1 - Math.exp(-dt * 1.2);
+    wetSmooth += (wetTarget - wetSmooth) * wk;
+    if (compMat) compMat.uniforms.wet.value = wetSmooth;
     if (shakePunch > 0.0001) shakePunch *= Math.exp(-dt * 9);
     else shakePunch = 0;
   }
