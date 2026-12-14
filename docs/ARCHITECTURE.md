@@ -274,7 +274,7 @@ All devices feed the same action codes (`KeyW`, `KeyF`, `Space`, …):
 - **Adaptive resolution:** once the crowd budget reaches its floor and frames still exceed ~25 ms, `GAME.perf` steps `GAME.renderScale` down (floor 0.72) with a 3 s cooldown; it climbs back only below ~17 ms. Changes go through `GAME.handleResize`, so post-FX render targets follow the drawing buffer.
 - **Renderer:** one `GAME.renderDpr()` helper combines device cap, quality tier and adaptive scale; resize no longer resets the tier's resolution. `powerPreference: 'high-performance'`.
 - **Hit-stop:** a rising `GAME.cameraShake` above 0.45 holds the sim for 35–90 ms while rendering, HUD and audio continue. A cooldown is implicit — the held clock gives the shake no new samples to retrigger on. Skipped with `SHAKE: OFF`.
-- **Post-FX** degrades to plain rendering on failure and defaults to `off` on touch.
+- **Post-FX** degrades to plain rendering on failure and now defaults to `off` everywhere; the authored palette is what you see until a player opts in. `fx` is a near-invisible `HALUS` pass, `cinematic` is the full grade. A save carrying the old implicit `fx` is migrated off once.
 - **Reference numbers** (desktop, 1280×720): 270–295 draw calls, ~179k triangles, 47 textures, 27 programs, 961 geometries.
 
 ---

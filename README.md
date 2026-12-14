@@ -57,7 +57,7 @@ Everything runs from static files: **plain JavaScript + three.js r128**, all tex
 - **Photo mode**, map with route plotting, guide character (Lola), news herald, easter eggs
 
 ### 🎨 Graphics
-- **Cinematic finishing pipeline** (`gfx-post.js`): hand-written multi-pass renderer — bloom, vignette, film grain, chromatic fringe, speed-driven radial smear, exposure/contrast
+- **Optional finishing pipeline** (`gfx-post.js`): hand-written multi-pass renderer — bloom, vignette, rain-on-lens, film grain, chromatic fringe, speed smear. Off by default so the authored colours stay intact; `HALUS` is barely there, `SINEMATIK` is the deliberate grade
 - **Instanced contact shadows** (`gfx-ground.js`): one draw call for every car, bike and pedestrian shadow, with per-instance alpha, rotation and height fade
 - **Procedural textures** (0 KB downloaded): asphalt grain, tyre-polished sheen + puddles, slab paving, facade windows, tower branding
 - **Three quality tiers** (High / Medium / Low) and **adaptive crowd budget** that protects frame time

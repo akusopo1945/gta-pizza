@@ -145,8 +145,8 @@ GAME.hud = (function () {
       }
       var postBtn = $('topt-post');
       if (postBtn) {
-        var mapPost = { off: 'MATI (Ringan)', fx: 'SINEMATIK', cinematic: 'SINEMATIK+' };
-        postBtn.textContent = mapPost[(GAME.post && GAME.post.mode) || 'fx'] || 'SINEMATIK';
+        var mapPost = { off: 'MATI (Asli)', fx: 'HALUS', cinematic: 'SINEMATIK' };
+        postBtn.textContent = mapPost[(GAME.post && GAME.post.mode) || 'off'] || 'MATI (Asli)';
       }
       var shakeBtn = $('topt-shake');
       if (shakeBtn) {
@@ -178,6 +178,7 @@ GAME.hud = (function () {
         if (GAME.post && GAME.post.cycle) GAME.post.cycle();
         GAME.prefs = GAME.prefs || {};
         GAME.prefs.post = GAME.post ? GAME.post.mode : 'off';
+        GAME.prefs.postTouched = true;
         if (GAME.save) GAME.save();
         refreshSettingsLabels();
         if (GAME.audio && GAME.audio.cashTick) GAME.audio.cashTick();
@@ -496,11 +497,17 @@ GAME.hud = (function () {
       GAME.hud.message('🖥 Pengaturan Grafik: ' + (nextQ === 'low' ? 'RENDAH (Hemat Baterai & Anti Lag)' : nextQ === 'medium' ? 'SEDANG (Seimbang)' : 'TINGGI (Ultra Visual)'), 2.5);
     });
     if (GAME.prefs && GAME.prefs.quality) GAME.setQuality(GAME.prefs.quality, true);
-    // frame finishing: restore the choice, and let a phone that has never
-    // chosen start on the cheap setting rather than discovering it
+    // Frame finishing starts off. Older saves carry 'fx' because that used
+    // to be the desktop default even though the player never chose it; move
+    // those to plain rendering once. A later click is remembered explicitly.
     if (GAME.post) {
-      var wantPost = (GAME.prefs && GAME.prefs.post) || (GAME.isTouch ? 'off' : 'fx');
-      GAME.post.setMode(wantPost);
+      var wantPost = GAME.prefs && GAME.prefs.post;
+      if (wantPost === 'fx' && GAME.prefs && !GAME.prefs.postTouched) {
+        wantPost = 'off';
+        GAME.prefs.post = 'off';
+        if (GAME.save) GAME.save();
+      }
+      GAME.post.setMode(wantPost || 'off');
     }
     paintGfxBtn();
     pauseBtn('pause-day', function () { api.refreshTimeBtn(GAME.cycleTimeMode()); });

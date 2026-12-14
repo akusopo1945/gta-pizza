@@ -32,8 +32,11 @@ GAME.post = (function () {
   // for the screenshots and the people who like their games graded.
   var PRESET = {
     off: null,
-    fx: { bloom: 0.85, threshold: 0.62, knee: 0.32, vignette: 0.42, grain: 0.035, aberration: 0.0016, contrast: 0.10, exposure: 1.02, smear: 1.0, rain: 0.7 },
-    cinematic: { bloom: 1.25, threshold: 0.55, knee: 0.40, vignette: 0.68, grain: 0.075, aberration: 0.0040, contrast: 0.20, exposure: 1.05, smear: 1.5, rain: 1.0 }
+    // 'fx' is now a whisper, not a look: it should be hard to spot unless
+    // you put the two frames side by side. 'cinematic' is the deliberate
+    // grade for people who ask for it, not the thing you get by default.
+    fx: { bloom: 0.18, threshold: 0.88, knee: 0.35, vignette: 0.12, grain: 0.008, aberration: 0.0004, contrast: 0.02, exposure: 1.0, smear: 0.5, rain: 0.35 },
+    cinematic: { bloom: 0.55, threshold: 0.75, knee: 0.40, vignette: 0.32, grain: 0.025, aberration: 0.0012, contrast: 0.08, exposure: 1.01, smear: 1.0, rain: 0.7 }
   };
 
   var renderer = null, mode = 'fx', failed = false;
