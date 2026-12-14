@@ -133,6 +133,8 @@ setListener → advanceDayCycle → weather → city → vehicles → peds → u
 | `dj.js` | Station personalities, jingles, DJ talk, ads, ducking |
 | `tapes.js` | (also audio-adjacent) unlocks the secret station |
 
+**POI placement contract.** `city.js` keeps a `reserved` list of lots that ordinary blocks may not build on. Every doorway in `shops.js` is named there; a missing lot lets a random tower take the plot, and the shop's outward spiral hunt either moves the door a block away or leaves a doormat with no building behind it. `shop.testPlacement()` must return `[]` — any entry is a silent placement failure. The Kayutangan Heritage Suite had no reserved lot and lost its building to a 39 m tower; the lot and the guard both come from that bug.
+
 ---
 
 ## 4. Render Pipeline

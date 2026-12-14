@@ -437,6 +437,12 @@ GAME.city = (function () {
     // blocks had left empty, so reserving it moves nothing else.
     { minX: -285, maxX: -255, minZ: 204, maxZ: 236 },  // ROSA HARDWARE, Puerto Viejo's harbour road
     { minX: -96, maxX: -64, minZ: 15, maxZ: 45 },      // THREADS, Centro Alto
+    // The Kayutangan tower stood where the Heritage Suite was meant to go.
+    // shops.js hunts outward for a clear mat, found none inside six rings,
+    // and left a doormat against somebody else's wall with no building at
+    // all. Reserve the whole 13x10 footprint plus the approach on both sides.
+    { minX: -102, maxX: -66, minZ: -34, maxZ: -2 },    // KAYUTANGAN HERITAGE SUITE
+    { minX: -380, maxX: -358, minZ: -344, maxZ: -324 },// SITIREJO HAP BASE, off the z=-350 carriageway
     { minX: 64, maxX: 96, minZ: 155, maxZ: 185 },      // CORTES CUTS, Las Colinas
     { minX: 316, maxX: 346, minZ: -16, maxZ: 24 },     // the Savings & Loan (shops.js)
     { minX: -146, maxX: -124, minZ: 194, maxZ: 218 },  // Lola's lock-up by the harbour (heist.js)

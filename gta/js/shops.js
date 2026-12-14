@@ -1426,7 +1426,17 @@ GAME.shops = (function () {
         var cx = mx + dir.x * (S.d / 2 + 1.2), cz = mz + dir.z * (S.d / 2 + 1.2);
         if (footprintClear(cx, cz, sx, sz)) placed = { mx: mx, mz: mz, cx: cx, cz: cz, sx: sx, sz: sz, dir: dir };
       }
-      if (!placed) return;                // mat-only fallback; rare
+      if (!placed) {
+        // A doormat with nothing behind it is a broken shop, not a fallback.
+        // Keep the map guard able to name it and say so in the console.
+        loc.placementFailed = true;
+        if (window.console && console.warn) console.warn('[shops] no footprint for ' + loc.id + ' near ' + Math.round(loc.at.x) + ',' + Math.round(loc.at.z));
+        return;
+      }
+      // Remember the actual footprint for the map audit: the registry's
+      // coordinate is only where the search started, not where the door
+      // ended up once the blocks were in the way.
+      loc.foot = { cx: placed.cx, cz: placed.cz, sx: placed.sx, sz: placed.sz, h: S.h };
       var dir = placed.dir;
       loc.at = { x: placed.mx, z: placed.mz };
       if (loc.sh) loc.sh.at = loc.at;     // you respawn at the door, not where the mat first landed
@@ -2528,6 +2538,13 @@ GAME.shops = (function () {
     // headless: what a counter has on it (and, where it can be bought, the business)
     items: function (loc) { return items(loc || openShop); },
     locations: function () { return locations; },
+    // headless map guard: every real shop must have found a footprint. A
+    // doormat with no building behind it is the bug this catches — the
+    // Kayutangan Heritage Suite used to fail here after a tower took its lot.
+    testPlacement: function () {
+      return locations.filter(function (l) { return l.kind !== 'bribe' && !l.foot; })
+        .map(function (l) { return { id: l.id, kind: l.kind, x: l.at.x, z: l.at.z }; });
+    },
     // the Gran Rosa Motors hall: its bounds and stairs, what is on display,
     // and how far its doors stand open
     hall: function () { return hall; },
