@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/banner.png" alt="GTA VI: HAP PIZZA — Malang Raya & Madura Open World" width="100%">
+  <img src="docs/banner.jpg" alt="GTA VI: HAP PIZZA — Malang Raya & Madura Open World" width="100%">
 
   <h1>GTA VI: HAP PIZZA — Malang Raya & Madura</h1>
 
@@ -30,7 +30,7 @@ Everything runs from static files: **plain JavaScript + three.js r128**, all tex
 
 | Title screen | Day — Wagir boulevard | Night — neon & streetlights |
 | :---: | :---: | :---: |
-| ![Title screen](docs/screenshots/title.png) | ![Day street](docs/screenshots/day.png) | ![Night street](docs/screenshots/night.png) |
+| ![Title screen](docs/screenshots/title.jpg) | ![Day street](docs/screenshots/day.jpg) | ![Night street](docs/screenshots/night.jpg) |
 
 ---
 
@@ -154,9 +154,9 @@ All preferences are stored inside your save (`neonMayhemSave`).
 ```text
 gta-pizza/
 ├── docs/
-│   ├── banner.png               # repo banner
+│   ├── banner.jpg               # repo banner (1920×960)
 │   ├── ARCHITECTURE.md          # deep dive: systems, pipeline, conventions
-│   └── screenshots/             # title.png · day.png · night.png
+│   └── screenshots/             # title.jpg · day.jpg · night.jpg
 ├── assets/
 │   ├── icons/favicon.ico
 │   └── images/branding/hap-pizza-logo.png
