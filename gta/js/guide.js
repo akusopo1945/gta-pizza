@@ -1,0 +1,420 @@
+// Lola's first day. A brand new save used to open on one line from her —
+// "start with a race, and win it" — and two hints, and the nearest race was
+// three hundred metres off with nothing pointing at it. Now she asks: SHOW
+// ME AROUND, or I'LL FIND MY OWN WAY.
+//
+// Shown around, you are walked through one thing of each kind the town is
+// made of: a ride (a bike at the kerb, marked, with the button for whatever
+// you play on), a job (BEACH RUN, a few blocks in off the strip from where a
+// new game starts, so there is a drive to it — three drops instead of four, on a kinder
+// clock, because failing your first job is a bad first five minutes), and
+// what the money is for (CORTES CUTS, a short drive up into Las Colinas: a new look with the
+// pay). Then the wider picture: the other rings, what opens the bridges to
+// Isla Verde, and that she is a button away. Until then the island is only
+// mentioned as shut.
+//
+// It never holds you: abandon the job or wander off and she lets you go with
+// a line, and SHOW ME THE ROPES on her menu picks it back up until it has
+// been seen through once. A save with any job done is never offered it.
+GAME.guide = (function () {
+  var COURIER = 'courier0';           // HOT PIZZA RUSH (SITIREJO) - Misi Utama Pertama Babak 1
+  var step = null;                    // what she is waiting for, or null
+  var car = null, arrow = null, hudText = '', hudTitle = '';
+  var waitT = 0, stepT = 0, saidHeat = false, saidGo = false, saidWrongRide = false;
+  var shopLook = null, ringAt = null, barberAt = null;
+  // how far off the step's goal you were when it began: a job can end a
+  // kilometre from the barber, and a failed run far from its ring, and only
+  // heading further away than that is walking off
+  var startD = 0;
+  function walkedOff(at, slack) {
+    if (!at) return false;
+    var f = where(), d = Math.sqrt(U.dist2(f.x, f.z, at.x, at.z));
+    return d > Math.max(slack, startD + 300);
+  }
+  function startFrom(at) {
+    var f = where();
+    startD = at ? Math.sqrt(U.dist2(f.x, f.z, at.x, at.z)) : 0;
+  }
+
+  function prefs() { GAME.prefs = GAME.prefs || {}; return GAME.prefs; }
+  function save() { if (GAME.save) GAME.save(); }
+  function touch() { return !!GAME.isTouch; }
+  function onPad() { return !!(GAME.controls && GAME.controls.usingPad && GAME.controls.usingPad()); }
+  function K(code) { return GAME.controls ? GAME.controls.label(code) : code.replace(/^Key/, ''); }
+  // the buttons as whatever you are playing on calls them
+  function getIn() { return touch() ? 'ENTER' : K('KeyF'); }
+  function mapKey() { return touch() ? 'a tap on the radar' : K('KeyP'); }
+  function callMe() { return touch() ? 'ASK LOLA on the pause screen' : onPad() ? 'START, then ASK LOLA' : K('KeyL'); }
+  function retryKey() { return touch() ? 'RETRY' : K('KeyY'); }
+  function say(text, dur) { if (GAME.hud && GAME.hud.pager) GAME.hud.pager('LOLA', text, dur); }
+
+  function courierDef() {
+    var M = GAME.missions;
+    return M ? M.DEFS.filter(function (d) { return d.id === COURIER; })[0] : null;
+  }
+  function barberLoc() {
+    return GAME.shops ? GAME.shops.locations().filter(function (l) { return l.kind === 'barber'; })[0] : null;
+  }
+  function fresh() {
+    for (var k in (GAME.bests || {})) return false;
+    return true;
+  }
+  function landCar(c) { return !!c && !c.dead && !c.spec.heli && !c.spec.plane && !c.spec.boat; }
+  function where() { return GAME.focus(); }
+
+  // ---------- the top of the screen and the map ----------
+  // Her steps borrow the job panel while no job is using it.
+  function objective(title, text) {
+    if (GAME.missions && GAME.missions.active) { hudTitle = hudText = ''; return; }
+    if (title === hudTitle && text === hudText) return;
+    hudTitle = title; hudText = text;
+    GAME.hud.missionStart(title, text);
+  }
+  function clearHud() {
+    if (hudTitle && !(GAME.missions && GAME.missions.active)) GAME.hud.missionEnd();
+    hudTitle = hudText = '';
+  }
+  function route(x, z) { if (GAME.nav) GAME.nav.setDest(x, z); }
+  function unroute(x, z) {
+    var d = GAME.nav && GAME.nav.dest;
+    if (d && Math.abs(d.x - x) < 1 && Math.abs(d.z - z) < 1) GAME.nav.clear();
+  }
+
+  // a yellow arrow over the car she means, the same as over a fare
+  function showArrow(c) {
+    if (!arrow) {
+      // big enough to find from forty metres off down a busy street
+      var g = new THREE.ConeGeometry(0.9, 1.9, 4);
+      g.rotateX(Math.PI);
+      arrow = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffe14f }));
+      GAME.scene.add(arrow);
+    }
+    arrow.visible = true;
+    arrow.position.set(c.pos.x, c.pos.y + 3.4 + Math.sin(GAME.time * 3) * 0.25, c.pos.z);
+    arrow.rotation.y += 0.04;
+  }
+  function hideArrow() { if (arrow) arrow.visible = false; }
+  function dropArrow() {
+    if (!arrow) return;
+    GAME.scene.remove(arrow);
+    arrow.geometry.dispose(); arrow.material.dispose();
+    arrow = null;
+  }
+
+  // A bike for the first ride: the nearest one parked nearby, or one stood
+  // at the kerb for you. (It was the nearest parked car, which is a sedan
+  // more often than not; the strip on two wheels is a better first minute.)
+  function pickCar() {
+    var P = GAME.player, best = null, bd = 90 * 90;
+    GAME.world.cars.forEach(function (c) {
+      if (!landCar(c) || !c.spec.bike || c.occupied === 'ai' || c.mission || !c.ai || c.ai.mode !== 'parked') return;
+      var d = U.dist2(c.pos.x, c.pos.z, P.pos.x, P.pos.z);
+      if (d < bd) { bd = d; best = c; }
+    });
+    if (best) return best;
+    var rp = GAME.city.nearestRoadPoint(P.pos.x, P.pos.z);
+    var along = rp.axis === 'z', side = along ? (P.pos.x > rp.x ? 1 : -1) : (P.pos.z > rp.z ? 1 : -1);
+    var x = rp.x + (along ? side * 4.6 : 0), z = rp.z + (along ? 0 : side * 4.6);
+    return GAME.vehicles.spawnCar('motorcycle', x, z, along ? 0 : Math.PI / 2, { ai: { mode: 'parked' } });
+  }
+
+  // ---------- the steps ----------
+  function go(s) { step = s; stepT = 0; }
+  function toRide() {
+    go('ride');
+    car = null;
+  }
+  function toRing() {
+    go('ring');
+    hideArrow();
+    var d = courierDef();
+    ringAt = d ? { x: d.start.x, z: d.start.z } : null;
+    startFrom(ringAt);
+    if (ringAt) route(ringAt.x, ringAt.z);
+  }
+  // Paid: she comes to you and says so, face to face (scenes.js — the
+  // pager in the corner undersold your first job), then marks the barber.
+  var FIRST_PAY = { id: 'guide-paid', shots: [{ set: 'here', cast: ['lola', 'you'], lines: [
+    ['lola', 'Tiga titik antaran, tepat waktu, dan dagangan tanpa lecet sama sekali. Kerja bagus, kawan.'],
+    ['you', 'Duit paling gampang yang pernah kudapat.'],
+    ['lola', 'Jangan kebiasaan mikir gampang. Dan jujur saja — penampilanmu kayak baru turun dari bus ekonomi tadi pagi.'],
+    ['lola', 'Sana dandan dan ubah gayamu. Bebas pilih sesukamu, uang-uangmu sendiri. Barbershop Sitirejo potongannya keren.'],
+    ['lola', 'Sudah kutandai di petamu. Masuk lewat karpet pintu depan.']
+  ] }] };
+  function toBarber() {
+    go('barber');
+    var b = barberLoc();
+    barberAt = b ? { x: b.at.x, z: b.at.z } : null;
+    startFrom(barberAt);
+    if (barberAt) route(barberAt.x, barberAt.z);
+    // she is about to say how a shop works herself: her general first-shop
+    // tip would say it again on the way in
+    var pr = prefs(); pr.lolaSeen = pr.lolaSeen || {}; pr.lolaSeen.shop = true;
+    if (GAME.scenes && GAME.scenes.play(FIRST_PAY)) return;
+    say('Itu bayaran pertamamu. Kerja bagus, kawan. Sekarang — tanpa mengurangi rasa hormat — penampilanmu kayak baru turun dari bus ekonomi. Ubah gayamu: Barbershop Sitirejo potongannya keren. Sudah kutandai di peta. Masuk lewat karpet pintu depan.', 9);
+  }
+  function threadsLoc() {
+    return GAME.shops ? GAME.shops.locations().filter(function (l) { return l.kind === 'dress'; })[0] : null;
+  }
+  // Out of the barber's: she is there on the pavement. The clothes are the
+  // same deal at THREADS — does she mark it, or are you on your own now?
+  function outro(bought) {
+    go('outro');
+    clearHud();
+    var first = bought === true ? 'Nah, sekarang penampilanmu keren, pantas disebut FASHION KOTA MALANG!' : bought === false ? 'Uangmu, keputusanmu.' : 'Bukan hari ini? Terserah kamu.';
+    var lines = [
+      ['lola', first],
+      ['lola', 'Begitu juga soal baju. Butik BUSANA di Kayutangan Heritage bisa mendandanimu modis dari ujung kepala sampai kaki — dan apa yang kamu beli tersimpan di lemari rumahmu.'],
+      ['lola', 'Mau kutandai lokasinya di peta, atau kamu mau cari jalan sendiri?']
+    ];
+    var ask = function () { askThreads(); };
+    if (GAME.scenes && GAME.scenes.play({ id: 'guide-threads', shots: [{ set: 'here', cast: ['lola', 'you'], lines: lines }] }, ask)) return;
+    say(first + ' ' + lines[1][1], 7);
+    ask();
+  }
+  function askThreads() {
+    var th = threadsLoc();
+    var ok = th && GAME.lola && GAME.lola.offer && GAME.lola.offer({
+      say: 'Toko BUSANA Kayutangan Heritage untuk pakaian — mau kutandai di peta, atau kamu mau cari jalan sendiri?',
+      top: true,
+      escSays: 'cari jalan sendiri',
+      list: [
+        { label: '🧭 TANDAI BUTIK KAYUTANGAN DI PETA', fn: function () {
+          GAME.lola.close();
+          route(th.at.x, th.at.z);
+          wrap('Lokasi ditandai. Masuk lewat keset depan pintu, sama seperti di pangkas rambut.');
+        } },
+        { label: '🗺 SAYA CARI JALAN SENDIRI', fn: function () { GAME.lola.close(); wrap(null); } }
+      ],
+      // closing her without an answer is exploring on your own
+      onClose: function () { if (step === 'outro') wrap(null); }
+    });
+    if (!ok) wrap(null);
+  }
+  // the island, while it is still shut: mentioned, and no more than that
+  function islandTease(lead) {
+    if (GAME.isla && GAME.isla.isOpen()) return '';
+    return lead + 'Pulau Madura di seberang selat. Jembatan sementara ditutup polisi — tetap bantu aku dan jembatan akan dibuka.';
+  }
+  function islandLine() {
+    if (GAME.isla && GAME.isla.isOpen()) return 'Jembatan Suramadu ke Pulau Madura kini terbuka — lingkaran tugasku di sana sudah menanti.';
+    return 'Menangkan 4 misi apa saja dan Jembatan Suramadu ke Madura akan terbuka — atau taklukkan lompatan aksi akrobatik di seluruh kota.';
+  }
+  // the end of it: the wider picture, and that she is a call away
+  function wrap(first) {
+    if (first) say(first, 6);
+    say('Mulai dari sini, Malang Raya adalah kotamu! Lingkaran lain di peta adalah balapan, rusuh jalanan, dan buronan takedown. ' + islandLine() + ' Butuh tugasku? ' + callMe() + '.', 10);
+    finishUp('done');
+    if (GAME.track) GAME.track('guide-done');
+  }
+  // walked off part way: let them go, with the way back
+  function leave(line) {
+    say(line + ' Hubungi aku di ' + callMe() + ' kapan saja — PANDUAN PEMULA bisa diakses kembali.', 8);
+    finishUp('left');
+    if (GAME.track) GAME.track('guide-left');
+  }
+  function finishUp(state) {
+    if (ringAt) unroute(ringAt.x, ringAt.z);
+    if (barberAt) unroute(barberAt.x, barberAt.z);
+    clearHud();
+    dropArrow();
+    step = null; car = null; shopLook = null;
+    prefs().guide = state;
+    save();
+  }
+
+  // ---------- her question ----------
+  // Before the offer, she says who she is and where you are — the year, the
+  // town, its neighbourhoods, Rico and his colours, the law (lola.js
+  // introScene) — face to face. Without a scene to be had, the card says
+  // the short of it itself.
+  function offer() {
+    var pr = prefs();
+    if (pr.guide || !fresh() || !GAME.lola || !GAME.lola.offer) return false;
+    function card(after) {
+      return GAME.lola.offer({
+        say: after ? 'Jadi begini, kawan — aku bisa memberimu pekerjaan dan menunjukkan cara hidup di Malang Raya, atau kamu mau jalan sendiri. Keputusan di tanganmu.'
+          : 'Selamat datang di Malang Raya, kawan. Aku Lola — koordinator pesanan HAP Pizza. Kelihatannya kamu baru di sini. Mau kuberi panduan dan tugas pertama, atau mau keliling mandiri? Pilihanmu.',
+        top: true,
+        escSays: 'keliling mandiri',
+        list: [
+          { label: '🧭 BERI AKU PANDUAN', fn: function () { GAME.lola.close(); begin(); } },
+          { label: '🗺 SAYA CARI JALAN SENDIRI', fn: function () { GAME.lola.close(); skip(); } }
+        ],
+        // closing her without an answer is finding your own way
+        onClose: function () { skip(); }
+      });
+    }
+    var scene = !!(GAME.lola.introScene && GAME.lola.introScene(function () { if (!card(true)) skip(); }));
+    if (!scene && !card(false)) return false;
+    pr.guide = 'offered';
+    save();
+    if (GAME.track) GAME.track('guide-offered');
+    return true;
+  }
+  function skip() {
+    // (and if she was part way through, that is over too)
+    if (step) finishUp('skipped');
+    else { prefs().guide = 'skipped'; save(); }
+    say('Terserah padamu. Lingkaran berwarna di petamu adalah tugasku — tekan ' + mapKey() + ' untuk membukanya. ' +
+      islandTease('Omong-omong, soal pulau di seberang jembatan? ') + (GAME.isla && GAME.isla.isOpen() ? '' : ' ') + 'Butuh bantuan? ' + callMe() + '.', 10);
+    if (GAME.track) GAME.track('guide-skipped');
+  }
+  function begin() {
+    if (step) return;
+    saidHeat = saidGo = saidWrongRide = false;
+    prefs().guide = 'on';
+    save();
+    var P = GAME.player;
+    if (P.inCar && landCar(P.car)) {
+      toRing();
+      say('Bagus, kamu sudah punya kendaraan! Ada pesanan delivery pizza hangat menunggumu — lingkaran merah ada di peta. Ikuti garis dan berhenti di sana.', 7);
+    } else {
+      toRide();
+      say('Bagus. Pertama, kita butuh kendaraan. Lihat tanda panah? Motor HAP Pizza itu milikmu — tekan ' + getIn() + ' untuk naik.', 7);
+    }
+    var tease = islandTease('And that island across the water? ');
+    if (tease) say(tease, 7);
+    if (GAME.track) GAME.track('guide-begun');
+  }
+
+  // ---------- the run, made kinder ----------
+  // The ring starts BEACH RUN; while she is showing you around, the run it
+  // starts is three drops on shorter legs and half again the clock. Same
+  // job (its id, its pay, her lines, your record), easier first go.
+  function jobFor(d) {
+    if ((step !== 'ring' && step !== 'job') || d.id !== COURIER) return d;
+    go('job');
+    hideArrow();
+    var c = {};
+    for (var k in d) c[k] = d[k];
+    c.orig = d; c.drops = 3; c.legMin = 170; c.legMax = 340; c.time = 150;
+    return c;
+  }
+  function finished(d, win, quit) {
+    if (step !== 'job' || (d.orig || d).id !== COURIER) return;
+    if (win) { go('paid'); waitT = 1.5; return; }
+    if (quit) { leave('Oke — lingkaran misi tetap ada di peta kalau kamu sudah siap.'); return; }
+    // a failed first run: go again, no lecture
+    toRing();
+    say('Wajar buat pemula! Tekan ' + retryKey() + ' untuk mengulang langsung — atau kembali ke lingkaran start.', 7);
+  }
+
+  // ---------- every tick ----------
+  function update(dt) {
+    if (!step) return;
+    var P = GAME.player, M = GAME.missions, a = M && M.active;
+    stepT += dt;
+    if (P.state !== 'alive') { hideArrow(); return; }
+    var f = where();
+
+    if (step === 'ride') {
+      if (P.inCar && landCar(P.car)) {
+        toRing();
+        say('Nah, sekarang kita gerak! Ada tugas antar pizza menunggumu — lingkarannya ada di peta. Ikuti jalurnya dan berhenti di sana.', 7);
+        return;
+      }
+      if (P.inCar && !saidWrongRide) { saidWrongRide = true; say('Pilih kendaraan yang pas, kawan — tugas ini lewat jalan raya.', 5); }
+      if (!car || car.dead || GAME.world.cars.indexOf(car) < 0 || car.occupied === 'ai' ||
+        U.dist2(car.pos.x, car.pos.z, f.x, f.z) > 140 * 140) car = pickCar();
+      if (car && !P.interior) showArrow(car); else hideArrow();
+      objective('HARI PERTAMA', 'Naiki motor HAP Pizza di bawah panah — tekan ' + getIn());
+      if (a) leave('Sudah ada kesibukan lain? Bagus.');
+      return;
+    }
+
+    if (step === 'ring') {
+      if (a) {
+        // straight back in through a retry: the same gentler run
+        if ((a.def.orig || a.def).id === COURIER) { go('job'); return; }
+        leave('Sudah dapat kesibukan lain? Baguslah.');
+        return;
+      }
+      if (!P.inCar) {
+        // out of the car: back to it (or another), without a fuss
+        if (stepT > 1.5) { toRide(); }
+        return;
+      }
+      objective('HARI PERTAMA', 'Kendarai ke lingkaran antaran pizza di peta dan berhenti');
+      if (GAME.police.wanted > 0 && !saidHeat) { saidHeat = true; say('Hilangkan bintang buronan dulu — jangan mulai kerja kalau polisi masih memburumu!', 6); }
+      if (ringAt && GAME.nav && (!GAME.nav.dest || U.dist2(GAME.nav.dest.x, GAME.nav.dest.z, ringAt.x, ringAt.z) > 10 * 10)) {
+        if (U.dist2(f.x, f.z, ringAt.x, ringAt.z) > 15 * 15) route(ringAt.x, ringAt.z);
+      }
+      if (walkedOff(ringAt, 550)) leave('Berubah pikiran? Santai — pesanan pizza selalu menunggu di petamu.');
+      return;
+    }
+
+    if (step === 'job') {
+      if (a && a.state === 'run' && !saidGo) {
+        saidGo = true;
+        say('Ikuti garis di radarmu ke tiap titik antaran pizza dan berhenti di lingkaran. Stopwatch ada di atas — tenang, waktumu cukup.', 7);
+      }
+      return;
+    }
+
+    if (step === 'paid') {
+      // after the result card, and a breath
+      if (GAME.shareOpen) return;
+      waitT -= dt;
+      if (waitT <= 0) toBarber();
+      return;
+    }
+
+    if (step === 'barber') {
+      if (P.interior && P.interior.shop === 'barber') {
+        go('counter');
+        // the look you walked in with. The chair is a menu and the world (this
+        // tick with it) holds still while it is open, so nothing here ever
+        // saw you sit down: a cut came out as "Not today?"
+        shopLook = JSON.stringify(prefs().outfit || {});
+        say('Silakan duduk. Model cukur atau warna rambut baru — uangmu, gayamu!', 5);
+        return;
+      }
+      objective('GAYA RAMBUT BARU', 'Masuk ke Barbershop Sitirejo — tandanya ada di peta');
+      if (barberAt && GAME.nav && !GAME.nav.dest && U.dist2(f.x, f.z, barberAt.x, barberAt.z) > 30 * 30) route(barberAt.x, barberAt.z);
+      if (a || stepT > 300 || walkedOff(barberAt, 700)) wrap(null);
+      return;
+    }
+
+    if (step === 'counter') {
+      var changed = shopLook !== null && shopLook !== JSON.stringify(prefs().outfit || {});
+      // out of the chair: she waits for you on the pavement
+      if (P.interior || (GAME.interiors && GAME.interiors.busy)) {
+        if (!changed) objective('GAYA RAMBUT BARU', 'Dekati meja kasir barbershop untuk pilih gaya rambut');
+        else clearHud();
+        return;
+      }
+      // (a new look, paid for or on the house in a shop that is yours)
+      outro(changed ? true : null);
+      return;
+    }
+  }
+
+  return {
+    offer: offer,
+    begin: begin,
+    skip: skip,
+    jobFor: jobFor,
+    finished: finished,
+    update: update,
+    // her menu offers it until it has been seen through once
+    canStart: function () {
+      return !step && prefs().guide !== 'done' && !!GAME.started && !(GAME.missions && GAME.missions.active);
+    },
+    // what she would tell you to do right now (her WHAT NEXT answer)
+    now: function () {
+      return {
+        ride: 'Naiki motor di bawah panah — tekan ' + getIn() + '.',
+        ring: 'Kendarai ke lingkaran delivery di peta dan berhenti di dalamnya.',
+        job: 'Selesaikan antaran pizza — ikuti garis navigasi di radarmu.',
+        paid: 'Kerja bagus! Tunggu sebentar.',
+        barber: 'Pergi ke Barbershop — ada di petamu — dan masuk ke dalam.',
+        counter: 'Dekati kasir dan pilih gaya rambut barumu.',
+        outro: 'Toko baju THREADS ada di sana — mau kutandai di petamu?'
+      }[step] || '';
+    },
+    get step() { return step; },
+    // headless
+    get car() { return car; }
+  };
+})();
