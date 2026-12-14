@@ -189,6 +189,8 @@ All created in `city.js` with `document.createElement('canvas')`, uploaded once,
 | `pavingCanvas()` | 256² | 4×4 slab grid, per-slab shade, grain, joints |
 | window/facade maps | small | lit/unlit window patterns; window-light shader ramps with time of day |
 
+Rain darkens the road material and sharpens its `specular`/`shininess` in `main.js applyTimeOfDay`; the puddle mask stays in `roadSheenCanvas`, so wetness costs no extra texture upload. Lamp halos brighten with the rain and feed the bloom pass.
+
 `GeoBatch.addGroundQuad(cx, y, cz, sx, sz, rotY, color, tile)` writes **world-space UVs** (`tile` = metres per repeat) so an 800 m road tiles correctly. `GeoBatch.addBox(..., uvScale, shift, topToo)` collapses top/bottom faces to one texel for buildings (roofs shouldn't print windows), while `topToo = true` keeps UVs on a pavement's top face.
 
 ---
@@ -266,7 +268,8 @@ All devices feed the same action codes (`KeyW`, `KeyF`, `Space`, …):
 
 - **Quality tiers** (`main.js` `QUALITY`): `high` (res 1.0, fog 1.0, crowd 1.0, far 500), `medium` (0.8 / 0.85 / 0.75 / 340), `low` (0.55 / 0.65 / 0.45 / 180).
 - **Adaptive crowd budget:** `GAME.perf` tracks frame time and trims traffic/pedestrian budgets before dropping visual quality.
-- **Renderer:** `setPixelRatio` capped per quality tier and device; `powerPreference: 'high-performance'`.
+- **Adaptive resolution:** once the crowd budget reaches its floor and frames still exceed ~25 ms, `GAME.perf` steps `GAME.renderScale` down (floor 0.72) with a 3 s cooldown; it climbs back only below ~17 ms. Changes go through `GAME.handleResize`, so post-FX render targets follow the drawing buffer.
+- **Renderer:** one `GAME.renderDpr()` helper combines device cap, quality tier and adaptive scale; resize no longer resets the tier's resolution. `powerPreference: 'high-performance'`.
 - **Post-FX** degrades to plain rendering on failure and defaults to `off` on touch.
 - **Reference numbers** (desktop, 1280×720): 270–295 draw calls, ~179k triangles, 47 textures, 27 programs, 961 geometries.
 

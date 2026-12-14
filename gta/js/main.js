@@ -196,13 +196,22 @@
       camera.position.set(340, 6, 30);
       GAME.cameraObj = camera;
 
+      // One place decides the pixel ratio. A resize used to reset it to the
+      // plain cap and quietly throw away the quality setting (and, later, the
+      // adaptive scale), so a window drag made the game sharper and slower.
+      GAME.renderScale = 1;
+      GAME.renderDpr = function () {
+        var cap = (GAME.settings && GAME.settings.pixelRatioCap) || 1.5;
+        if (GAME.isTouch) cap = Math.min(cap, 1.35);
+        var q = (typeof QUALITY !== 'undefined' && QUALITY) ? (QUALITY[GAME.quality] || QUALITY.high) : null;
+        return Math.max(0.6, Math.min(window.devicePixelRatio || 1, cap) * (q ? q.res : 1) * GAME.renderScale);
+      };
       GAME.handleResize = function () {
         if (!renderer || !camera) return;
         var vp = getViewportSize();
         camera.aspect = vp.w / vp.h;
         camera.updateProjectionMatrix();
-        var pr = Math.min(window.devicePixelRatio || 1, (GAME.settings && GAME.settings.pixelRatioCap) || 1.5);
-        renderer.setPixelRatio(pr);
+        renderer.setPixelRatio(GAME.renderDpr());
         renderer.setSize(vp.w, vp.h, false);
         if (GAME.touch && GAME.touch.checkOrientation) GAME.touch.checkOrientation();
       };
@@ -525,7 +534,7 @@
   // night (df 0) and day (df 1) endpoint palettes; intermediate df gives dusk
   var TOD_NIGHT = { fog: 0x2a1440, near: 110, hemi: 0x4a3a7a, ground: 0x1a1024, hemiI: 0.85, dir: 0x8a94ff, dirI: 0.55, amb: 0x40203a, ambI: 0.7, clear: 0x0a0714 };
   var TOD_DAY = { fog: 0xbcd0e8, near: 150, hemi: 0xcfe0ff, ground: 0x9a8a70, hemiI: 1.05, dir: 0xfff2d0, dirI: 1.0, amb: 0x6a6674, ambI: 0.5, clear: 0x9fbce0 };
-  var _cN = new THREE.Color(), _cD = new THREE.Color(), _cT = new THREE.Color(), _cR = new THREE.Color();
+  var _cN = new THREE.Color(), _cD = new THREE.Color(), _cT = new THREE.Color(), _cR = new THREE.Color(), _cS = new THREE.Color();
   var RAIN_NIGHT = 0x231c2e, RAIN_DAY = 0x7c8394;   // what the fog turns to under rain
   var CLOUD_NIGHT = 0x2a2532, CLOUD_DAY = 0x9aa2ae;  // ...under a grey lid of cloud
   var MIST_NIGHT = 0x37323f, MIST_DAY = 0xc3c8cd;    // ...and in a fog bank
@@ -542,6 +551,15 @@
     // pulls it in to a hundred metres and turns the sky the same colour.
     var W = GAME.weather;
     var wet = W ? W.rain : 0, bolt = W ? W.flash : 0, cloud = W ? W.cloud : 0, mist = W ? W.mist : 0;
+    // Rain puts a film of water over the asphalt. roadSheen in city.js says
+    // WHERE the puddles are; this only changes the highlight, so there is no
+    // texture upload and no extra draw call. Colour darkens, gloss sharpens.
+    var rm = GAME.city && GAME.city.roadMat;
+    if (rm) {
+      rm.color.setScalar(1 - 0.16 * wet);
+      rm.shininess = 70 + 150 * wet;
+      rm.specular.copy(lerpHex(0x232e42, 0x90a6c8, wet, _cS));
+    }
     lerpHex(TOD_NIGHT.fog, TOD_DAY.fog, df, scene.fog.color);
     if (cloud > 0) scene.fog.color.lerp(lerpHex(CLOUD_NIGHT, CLOUD_DAY, df, _cR), cloud * 0.75);
     if (wet > 0) scene.fog.color.lerp(lerpHex(RAIN_NIGHT, RAIN_DAY, df, _cR), wet * 0.7);
@@ -966,9 +984,8 @@
   // underneath a lowered setting cannot compound it; the draw distance rides
   // on the day cycle's (applyTimeOfDay), which is re-run to pick it up
   GAME.applyQuality = function () {
-    var q = QUALITY[GAME.quality], S = GAME.settings;
-    var dprCap = GAME.isTouch ? 1.35 : S.pixelRatioCap;
-    if (GAME.renderer) GAME.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap) * q.res);
+    var q = QUALITY[GAME.quality];
+    if (GAME.renderer) GAME.renderer.setPixelRatio(GAME.renderDpr());
     if (GAME.camera) {
       GAME.camera.far = q.far;
       GAME.camera.updateProjectionMatrix();
@@ -1012,7 +1029,15 @@
     var EVERY = 0.5;      // seconds between adjustments
     var WARMUP = 3;       // boot, shader compiles and texture uploads are not
                           // evidence about the crowd
-    var ema = TARGET, scale = 1, since = 0, warm = 0;
+    // Pixels are the second lever, not the first. Bodies thin out before the
+    // picture softens; once it does, a long cooldown lets the frame meter
+    // actually see the change instead of chasing its own tail.
+    var RES_MIN = 0.72;
+    var RES_STEP = 0.08;
+    var RES_SHRINK_AT = 25;  // ~40 fps
+    var RES_GROW_AT = 17;    // ~59 fps, so a 60 Hz screen has headroom
+    var RES_COOL = 3;
+    var ema = TARGET, scale = 1, since = 0, warm = 0, resCool = 0;
 
     var longRun = 0;
     function sample(ms) {
@@ -1032,22 +1057,38 @@
       warm += dt;
       if (warm < WARMUP) return;
       since += dt;
+      resCool = Math.max(0, resCool - dt);
       if (since < EVERY) return;
       since = 0;
       if (ema > SHRINK_AT) scale = Math.max(FLOOR, scale - STEP);
       else if (ema < GROW_AT) scale = Math.min(1, scale + STEP);
+      // Only trim pixels once thinning the crowd has hit its floor; a
+      // five-star chase should lose bodies before it loses its picture.
+      if (ema > RES_SHRINK_AT && scale <= FLOOR + 0.09 && resCool <= 0 && GAME.renderScale > RES_MIN) {
+        GAME.renderScale = Math.max(RES_MIN, GAME.renderScale - RES_STEP);
+        resCool = RES_COOL;
+        if (GAME.handleResize) GAME.handleResize();
+      } else if (ema < RES_GROW_AT && GAME.renderScale < 1 && resCool <= 0) {
+        GAME.renderScale = Math.min(1, GAME.renderScale + RES_STEP * 0.5);
+        resCool = RES_COOL * 1.5;
+        if (GAME.handleResize) GAME.handleResize();
+      }
     }
     return {
       get scale() { return scale; },
       get frameMs() { return ema; },
+      get resScale() { return GAME.renderScale; },
       sample: sample,
       update: update,
       // how many of a thing the budget currently allows. Never zero: a street
       // with nobody on it reads as broken, not as thrifty.
       budget: function (n) { return Math.max(1, Math.round(n * scale * GAME.qualityCrowd())); },
       // headless hooks: pretend the frames have been this long, and start over
-      testFrames: function (ms) { ema = ms; warm = WARMUP; since = EVERY; },
-      testReset: function () { ema = TARGET; scale = 1; since = 0; warm = 0; }
+      testFrames: function (ms) { ema = ms; warm = WARMUP; since = EVERY; resCool = 0; },
+      testReset: function () {
+        ema = TARGET; scale = 1; since = 0; warm = 0; resCool = 0; GAME.renderScale = 1;
+        if (GAME.handleResize) GAME.handleResize();
+      }
     };
   })();
 

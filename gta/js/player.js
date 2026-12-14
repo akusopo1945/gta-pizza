@@ -2062,6 +2062,48 @@ function updateCamera(dt) {
     var lookAhead = (aiming ? 4 : 0) + tight * 3;
     GAME.cameraObj.lookAt(fx + Math.sin(cam.yaw) * lookAhead, lookY, fz + Math.cos(cam.yaw) * lookAhead);
   }
+  // ---- lens: the picture opens up with speed and punches on impact ----
+  // Base FOV is the player's own setting (controls.js); only the game camera
+  // touches it here. Cutscenes, the sniper scope and the dive camera return
+  // earlier or keep their own value.
+  if (!isDiving) {
+    var baseFov = (GAME.controls && GAME.controls.fov) || 62;
+    // controls.js writes the lens directly when the player changes it; snap
+    // the smoothed value to that new base, or the next frame would pull it
+    // back to the old setting for a frame.
+    if (cam.fovBase !== baseFov) { cam.fovBase = baseFov; cam.fovSmooth = baseFov; }
+    var speedNow = 0;
+    if (P.inCar && P.car) {
+      speedNow = P.car.spec.plane ? Math.abs(P.car.speed || 0)
+        : P.car.spec.heli ? Math.abs(P.car.heliSpeed || 0)
+        : Math.abs(P.car.speed || 0);
+    } else {
+      speedNow = Math.max(0, P.moveSpeed || 0);
+    }
+    var overlay = GAME.paused || GAME.mapOpen || GAME.shopOpen || GAME.shareOpen || GAME.lolaOpen || GAME.sceneOpen || !GAME.started || P.state !== 'alive';
+    var targetFov = baseFov;
+    if (!overlay) {
+      var sk = U.clamp(speedNow / 40, 0, 1);
+      targetFov = baseFov + 13 * sk * sk * (aiming ? 0.25 : 1);
+      if (GAME.cameraShake > 0.02 && !(GAME.prefs && GAME.prefs.noShake)) targetFov += GAME.cameraShake * 3.0;
+    }
+    if (overlay || cam.fovSmooth === undefined) cam.fovSmooth = baseFov;
+    cam.fovSmooth = U.damp(cam.fovSmooth, targetFov, targetFov > cam.fovSmooth ? 3.4 : 5.5, dt);
+    if (Math.abs(GAME.cameraObj.fov - cam.fovSmooth) > 0.02) {
+      GAME.cameraObj.fov = cam.fovSmooth;
+      GAME.cameraObj.updateProjectionMatrix();
+    }
+  }
+  // rotational trauma: squared, so a kerb scrape barely twitches the frame
+  // while a real crash rolls and pitches it. Positional jitter above is the
+  // haptic channel's signal; this is what makes the picture feel hit.
+  var tr = GAME.cameraShake;
+  if (tr > 0.01 && !(GAME.prefs && GAME.prefs.noShake)) {
+    var tq = tr * tr;
+    GAME.cameraObj.rotateZ((Math.random() - 0.5) * 0.055 * tq);
+    GAME.cameraObj.rotateX((Math.random() - 0.5) * 0.040 * tq);
+    GAME.cameraObj.rotateY((Math.random() - 0.5) * 0.035 * tq);
+  }
   // one too many: the picture leans and drifts (not with SHAKE: OFF — the
   // colours still run, but nothing moves that you did not move)
   var dl = drunkLevel();

@@ -1085,10 +1085,15 @@ GAME.city = (function () {
       roadMap.anisotropy = Math.min(8, maxAniso);
       roadSheen.anisotropy = Math.min(8, maxAniso);
     }
-    addMesh(asphalt, new THREE.MeshPhongMaterial({
+    var roadMat = new THREE.MeshPhongMaterial({
       vertexColors: true, map: roadMap, specularMap: roadSheen,
       shininess: 70, specular: 0x232e42
-    }));
+    });
+    addMesh(asphalt, roadMat);
+    // main.js's applyTimeOfDay lifts this material's highlight when it rains:
+    // a wet road is darker with a sharper sheen, and that change is most of
+    // what tells you the weather turned.
+    city.roadMat = roadMat;
     // road paint always wins its tie against the asphalt beneath it — a
     // depth-only nudge toward the camera, so no altitude can blur the two
     addMesh(batches.marks, new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
@@ -2294,6 +2299,7 @@ GAME.city = (function () {
     // the fog has turned, and the stars and the moon go in. Cloud with no
     // rain in it does the same, and so does a fog bank (weather.js)
     var wet = GAME.weather ? GAME.weather.grey : 0, clear = 1 - wet;
+    var rainNow = GAME.weather ? GAME.weather.rain : 0;
     if (city.sky) city.sky.material.color.setScalar(U.clamp(0.32 + df * 1.1, 0.32, 1) * (1 - 0.45 * wet));
     if (city.skyDay) {
       city.skyDay.material.opacity = U.clamp((df - 0.6) / 0.32, 0, 1);
@@ -2308,12 +2314,18 @@ GAME.city = (function () {
     // and so do the windows' own lights, building by building (see lamBlock)
     windowNight.value = lampOn;
     if (city.lampGlow) {
-      city.lampGlow.material.opacity = lampOn;
-      city.lampGlow.visible = lampOn > 0.02;
+      // In rain the bulbs throw a harder halo. The post bloom picks this up;
+      // dry nights keep the old, quieter lamp.
+      var glow = U.clamp(lampOn * (1 + 0.7 * rainNow), 0, 1);
+      city.lampGlow.material.opacity = glow;
+      city.lampGlow.visible = glow > 0.02;
     }
     if (city.lampHeads) {
+      var boost = lampOn * rainNow * 0.2;
       city.lampHeads.material.color.setRGB(
-        U.lerp(0.42, 1, lampOn), U.lerp(0.44, 0.784, lampOn), U.lerp(0.5, 0.54, lampOn));
+        Math.min(1, U.lerp(0.42, 1, lampOn) + boost),
+        Math.min(1, U.lerp(0.44, 0.784, lampOn) + boost * 0.8),
+        Math.min(1, U.lerp(0.5, 0.54, lampOn) + boost * 0.45));
     }
     city.dayMode = df > 0.7;
   };
