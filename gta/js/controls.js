@@ -197,9 +197,11 @@ GAME.controls = (function () {
       if (raw) {
         for (var i = 0; i < raw.length; i++) {
           var gp = raw[i];
-          if (gp && (gp.connected !== false || (gp.buttons && gp.buttons.length > 0) || (gp.axes && gp.axes.length > 0))) {
-            pads.push(gp);
-          }
+          // Only pads the browser says are connected. A disconnected slot can
+          // keep reporting its last buttons/axes, which left the player
+          // driving on a ghost controller after unplugging.
+          var live = gp && (gp.connected === true || (gp.connected === undefined && ((gp.buttons && gp.buttons.length > 0) || (gp.axes && gp.axes.length > 0))));
+          if (live) pads.push(gp);
         }
       }
     } catch (e) {
@@ -246,6 +248,10 @@ GAME.controls = (function () {
     }
 
     var ax = g.axes || [], bt = g.buttons || [];
+    var inp = GAME.input, P = GAME.player;
+    var dialog = !!(GAME.hud && GAME.hud.dialogOpen && GAME.hud.dialogOpen());
+    var empire = !!(GAME.pizzaEmpire && GAME.pizzaEmpire.isOpen);
+    var menu = dialog || open || empire || GAME.paused || GAME.mapOpen || GAME.shopOpen || GAME.shareOpen || GAME.lolaOpen || GAME.sceneOpen || !GAME.started || (GAME.royale && typeof GAME.royale.isActive === 'function' && GAME.royale.isActive() && GAME.royale.state === 'lobby');
 
     // Left stick (Movement)
     var rawLx = ax[0] !== undefined ? ax[0] : 0;
@@ -253,32 +259,38 @@ GAME.controls = (function () {
     pad.lx = axis(rawLx);
     pad.ly = axis(rawLy);
 
-    // D-Pad Actions: Weapon Switch (Left/Right) & Radio Switch (Up/Down)
+    // D-Pad Actions: Weapon Switch (Left/Right) & Radio Switch (Up/Down).
+    // Only while playing: in a menu the D-pad belongs to menu navigation,
+    // which reaches the game through the key bridge below (MENU maps 12-15
+    // to the arrow keys). Doing both at once cycled weapons behind an open
+    // pause screen and retuned the radio while you were picking a menu row.
     var dUp = !!(bt[12] && (bt[12].pressed || bt[12].value > 0.5));
     var dDown = !!(bt[13] && (bt[13].pressed || bt[13].value > 0.5));
     var dLeft = !!(bt[14] && (bt[14].pressed || bt[14].value > 0.5));
     var dRight = !!(bt[15] && (bt[15].pressed || bt[15].value > 0.5));
 
-    if (dLeft && !lastDpadLeft) {
-      if (GAME.combat && GAME.combat.cycle) {
-        GAME.combat.cycle(-1);
-        if (GAME.audio && GAME.audio.pickup) GAME.audio.pickup();
+    if (!menu) {
+      if (dLeft && !lastDpadLeft) {
+        if (GAME.combat && GAME.combat.cycle) {
+          GAME.combat.cycle(-1);
+          if (GAME.audio && GAME.audio.pickup) GAME.audio.pickup();
+        }
       }
-    }
-    if (dRight && !lastDpadRight) {
-      if (GAME.combat && GAME.combat.cycle) {
-        GAME.combat.cycle(1);
-        if (GAME.audio && GAME.audio.pickup) GAME.audio.pickup();
+      if (dRight && !lastDpadRight) {
+        if (GAME.combat && GAME.combat.cycle) {
+          GAME.combat.cycle(1);
+          if (GAME.audio && GAME.audio.pickup) GAME.audio.pickup();
+        }
       }
-    }
-    if (dUp && !lastDpadUp) {
-      if (GAME.player && GAME.player.inCar) {
-        if (GAME.switchRadio) GAME.switchRadio(1);
+      if (dUp && !lastDpadUp) {
+        if (GAME.player && GAME.player.inCar) {
+          if (GAME.switchRadio) GAME.switchRadio(1);
+        }
       }
-    }
-    if (dDown && !lastDpadDown) {
-      if (GAME.player && GAME.player.inCar) {
-        if (GAME.switchRadio) GAME.switchRadio(-1);
+      if (dDown && !lastDpadDown) {
+        if (GAME.player && GAME.player.inCar) {
+          if (GAME.switchRadio) GAME.switchRadio(-1);
+        }
       }
     }
     lastDpadLeft = dLeft;
@@ -317,10 +329,6 @@ GAME.controls = (function () {
     pad.dpadLeft = !!dLeft;
     pad.dpadRight = !!dRight;
 
-    var inp = GAME.input, P = GAME.player;
-    var dialog = !!(GAME.hud && GAME.hud.dialogOpen && GAME.hud.dialogOpen());
-    var empire = !!(GAME.pizzaEmpire && GAME.pizzaEmpire.isOpen);
-    var menu = dialog || open || empire || GAME.paused || GAME.mapOpen || GAME.shopOpen || GAME.shareOpen || GAME.lolaOpen || GAME.sceneOpen || !GAME.started || (GAME.royale && typeof GAME.royale.isActive === 'function' && GAME.royale.isActive() && GAME.royale.state === 'lobby');
     var touched = pad.lx || pad.ly || pad.rx || pad.ry || pad.lt > 0.2 || pad.rt > 0.2;
     for (var bi = 0; bi < bt.length && !touched; bi++) if (bt[bi] && bt[bi].pressed) touched = true;
     if (touched) {
@@ -364,7 +372,11 @@ GAME.controls = (function () {
     fireHeld = fire; aimHeld = aim; meleeHeld = melee;
 
     for (var b = 0; b < bt.length; b++) {
-      if (dpadMoving && b >= 12 && b <= 15) continue;
+      // In gameplay the D-pad (12-15) was already consumed above for weapon
+      // cycling and radio tuning; only menus send it through the key bridge
+      // as arrow keys. (`dpadMoving` used to sit here, was never declared,
+      // and threw on every frame a pad was connected — freezing the loop.)
+      if (!menu && b >= 12 && b <= 15) continue;
       var down = !!(bt[b] && bt[b].pressed), was = !!held[b];
       if (down === was) continue;
       held[b] = down;
