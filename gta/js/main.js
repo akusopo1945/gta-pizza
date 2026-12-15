@@ -36,7 +36,7 @@
     {
       img: 'media/shots/isla-verde.jpg',
       badge: 'SURGA TROPIS',
-      title: 'PULAU RESORT ISLA VERDE',
+      title: 'PULAU RESORT ISLA MADURA',
       desc: 'Jelajahi pantai eksotis, helipad rahasia, dan villa mewah di seberang samudra.'
     },
     {
@@ -151,6 +151,7 @@
         renderer = new THREE.WebGLRenderer({
           canvas: canvas,
           antialias: !GAME.isTouch,
+          stencil: false,
           powerPreference: 'high-performance',
           failIfMajorPerformanceCaveat: false
         });
@@ -192,7 +193,7 @@
       GAME.scene = scene;
 
       var vpInit = getViewportSize();
-      var camera = new THREE.PerspectiveCamera(62, vpInit.w / vpInit.h, 0.35, 3000);
+      var camera = new THREE.PerspectiveCamera(62, vpInit.w / vpInit.h, 0.35, 1650);
       camera.position.set(340, 6, 30);
       GAME.cameraObj = camera;
 
@@ -201,7 +202,7 @@
       // adaptive scale), so a window drag made the game sharper and slower.
       GAME.renderScale = 1;
       GAME.renderDpr = function () {
-        var cap = (GAME.settings && GAME.settings.pixelRatioCap) || 1.5;
+        var cap = (GAME.settings && GAME.settings.pixelRatioCap) || 1.25;
         if (GAME.isTouch) cap = Math.min(cap, 1.35);
         var q = (typeof QUALITY !== 'undefined' && QUALITY) ? (QUALITY[GAME.quality] || QUALITY.high) : null;
         return Math.max(0.6, Math.min(window.devicePixelRatio || 1, cap) * (q ? q.res : 1) * GAME.renderScale);
@@ -253,6 +254,9 @@
         try {
           GAME.city.build(scene);
           GAME.weather.build(scene);
+          if (GAME.gfxEnv && GAME.gfxEnv.init) GAME.gfxEnv.init();
+          if (GAME.beachLife && GAME.beachLife.init) GAME.beachLife.init();
+          if (GAME.volleyball && GAME.volleyball.init) GAME.volleyball.init();
           GAME.fx.init(scene);
           GAME.initPlayer();
           GAME.combat.initPickups();
@@ -268,6 +272,7 @@
             GAME.shops.init(scene);
             GAME.interiors.build();
             GAME.landmarks.build();
+            if (GAME.mysteries && GAME.mysteries.init) GAME.mysteries.init();
           } catch (e) { bootFailed(e); return; }
 
           setLoadProgress(88, 'Menghubungkan Saluran Radio HAP FM, Kontrol & HUD...');
@@ -356,6 +361,9 @@
                   if (code === 'KeyP') GAME.hud.toggleMap();
                   if (code === 'KeyL' && !GAME.paused && !GAME.mapOpen && !GAME.shopOpen && !GAME.shareOpen) GAME.lola.open();
                   if (code === 'KeyC' && GAME.mapOpen) GAME.hud.mapClear();
+                  if (code === 'KeyL' && GAME.mapOpen && GAME.hud.toggleMapLabels) GAME.hud.toggleMapLabels();
+                  if (code === 'KeyK' && GAME.mapOpen && GAME.hud.toggleMapLegend) GAME.hud.toggleMapLegend();
+                  if (code === 'KeyV' && GAME.mapOpen && GAME.hud.mapCenter) GAME.hud.mapCenter();
                   if ((code === 'Equal' || code === 'NumpadAdd') && GAME.mapOpen) GAME.hud.mapZoom(1.5);
                   if ((code === 'Minus' || code === 'NumpadSubtract') && GAME.mapOpen) GAME.hud.mapZoom(1 / 1.5);
                   if (code === 'KeyH') GAME.hud.toggleControlsBar();
@@ -587,8 +595,14 @@
     // indoors (interiors.js): the room's own light whatever the hour, and no
     // fog across a room — the people in it were lit by the night outside
     if (GAME.player && GAME.player.interior) {
-      L.hemi.color.setHex(0xfff0e0); L.hemi.groundColor.setHex(0x40303a);
-      L.hemi.intensity = 0.95; L.dir.intensity = 0.3; L.ambient.intensity = 0.6;
+      var curId = typeof GAME.player.interior === 'string' ? GAME.player.interior : (GAME.interiors && GAME.interiors.current ? GAME.interiors.current.id : '');
+      if (curId === 'club_kayutangan' || curId === 'arcade_malang') {
+        L.hemi.color.setHex(0x6b3296); L.hemi.groundColor.setHex(0x120820);
+        L.hemi.intensity = 0.42; L.dir.intensity = 0.14; L.ambient.intensity = 0.28;
+      } else {
+        L.hemi.color.setHex(0xfff0e0); L.hemi.groundColor.setHex(0x40303a);
+        L.hemi.intensity = 0.95; L.dir.intensity = 0.3; L.ambient.intensity = 0.6;
+      }
       scene.fog.near = 400; scene.fog.far = 900;
     }
     lerpHex(TOD_NIGHT.clear, TOD_DAY.clear, df, _cT);
@@ -606,6 +620,7 @@
     }
     if (bolt > 0) _cT.lerp(_cR.setHex(0xdfe6ff), bolt * 0.5);
     renderer.setClearColor(_cT, 1);
+    if (GAME.gfxEnv && GAME.gfxEnv.syncSky) GAME.gfxEnv.syncSky(df);
   };
 
   // auto day/night cycle. Start on a bright, low-sun late afternoon that visibly
@@ -640,10 +655,15 @@
     GAME.setTimeMode(day ? 'day' : 'night');
     return day;
   };
+  var _lastBoltVis = 0;
   GAME.advanceDayCycle = function (dt) {
     if (GAME.timeMode !== 'auto') return; // clock is pinned
     GAME.dayPhase = (GAME.dayPhase + dt / CYCLE) % 1;
-    GAME.applyTimeOfDay(0.5 - 0.5 * Math.cos(GAME.dayPhase * Math.PI * 2));
+    var bolt = (GAME.weather && GAME.weather.bolt) || 0;
+    if (bolt > 0.01 || _lastBoltVis > 0.01 || (GAME.frame & 3) === 0) {
+      _lastBoltVis = bolt;
+      GAME.applyTimeOfDay(0.5 - 0.5 * Math.cos(GAME.dayPhase * Math.PI * 2));
+    }
   };
 
   GAME.startGame = function (isRoyale) {
@@ -907,48 +927,55 @@
     GAME.audio.setListener(ears.x, ears.z, GAME.cam.yaw);
     GAME.advanceDayCycle(dt);
     GAME.weather.update(dt);
+    if (GAME.gfxEnv && GAME.gfxEnv.update) GAME.gfxEnv.update(dt);
+    if (GAME.beachLife && GAME.beachLife.update) GAME.beachLife.update(dt);
     GAME.city.update(dt, GAME.time + sceneSecs);
     GAME.vehicles.update(dt);
     GAME.peds.update(dt);
-    GAME.updatePlayer(dt);
-    GAME.aircraft.updateRockets(dt);
-    GAME.combat.update(dt);
-    GAME.arsenal.update(dt);
-    GAME.combat.updatePickups(dt);
-    if (!GAME.royale || typeof GAME.royale.isActive !== 'function' || !GAME.royale.isActive()) {
-      GAME.police.update(dt);
-      GAME.army.update(dt);
-      GAME.sealife.update(dt);
-      GAME.streetlife.update(dt);
-      GAME.strangers.update(dt);
-      GAME.gangs.update(dt);
-      GAME.heist.update(dt);
-      GAME.business.update(dt);
-      GAME.missions.update(dt);
-      GAME.guide.update(dt);
-      GAME.exporter.update(dt);
-      if (GAME.exporter.hint) GAME.hud.setPoiHint(GAME.exporter.hint);
-      GAME.rc.update(dt);
-      if (GAME.rc.hint) GAME.hud.setPoiHint(GAME.rc.hint);
+    var vbOn = !!(GAME.volleyball && GAME.volleyball.active);
+    if (!vbOn) {
+      if (!(GAME.mysteries && GAME.mysteries.activeCutscene)) GAME.updatePlayer(dt);
+      GAME.aircraft.updateRockets(dt);
+      GAME.combat.update(dt);
+      GAME.arsenal.update(dt);
+      GAME.combat.updatePickups(dt);
+      if (!GAME.royale || typeof GAME.royale.isActive !== 'function' || !GAME.royale.isActive()) {
+        GAME.police.update(dt);
+        GAME.army.update(dt);
+        GAME.sealife.update(dt);
+        GAME.streetlife.update(dt);
+        GAME.strangers.update(dt);
+        GAME.gangs.update(dt);
+        GAME.heist.update(dt);
+        GAME.business.update(dt);
+        GAME.missions.update(dt);
+        GAME.guide.update(dt);
+        GAME.exporter.update(dt);
+        if (GAME.exporter.hint) GAME.hud.setPoiHint(GAME.exporter.hint);
+        GAME.rc.update(dt);
+        if (GAME.rc.hint) GAME.hud.setPoiHint(GAME.rc.hint);
+      }
+      if (GAME.multiplayer) GAME.multiplayer.update(dt);
+      if (GAME.royale) GAME.royale.update(dt);
+      if (GAME.coop) GAME.coop.update(dt);
+      if (GAME.easteregg) GAME.easteregg.update(dt);
+      if (GAME.jetpack) GAME.jetpack.update(dt);
+      if (GAME.cinematics) GAME.cinematics.update(dt);
+      if (GAME.minigames) GAME.minigames.update(dt);
+      if (GAME.pizzaEmpire) GAME.pizzaEmpire.update(dt);
+      if (GAME.aquatics) GAME.aquatics.update(dt);
+      GAME.tapes.update(dt);
+      if (GAME.isla) GAME.isla.tick(dt);
+      GAME.shops.update(dt);
+      GAME.interiors.update(dt);
+      GAME.landmarks.update(dt);
+      GAME.robbery.update(dt);
+      GAME.derby.update(dt);
+      GAME.photo.update(dt);
+      if (GAME.mysteries && GAME.mysteries.update) GAME.mysteries.update(dt);
+      GAME.cheats.update(dt);
     }
-    if (GAME.multiplayer) GAME.multiplayer.update(dt);
-    if (GAME.royale) GAME.royale.update(dt);
-    if (GAME.coop) GAME.coop.update(dt);
-    if (GAME.easteregg) GAME.easteregg.update(dt);
-    if (GAME.jetpack) GAME.jetpack.update(dt);
-    if (GAME.cinematics) GAME.cinematics.update(dt);
-    if (GAME.minigames) GAME.minigames.update(dt);
-    if (GAME.pizzaEmpire) GAME.pizzaEmpire.update(dt);
-    if (GAME.aquatics) GAME.aquatics.update(dt);
-    GAME.tapes.update(dt);
-    if (GAME.isla) GAME.isla.tick(dt);
-    GAME.shops.update(dt);
-    GAME.interiors.update(dt);
-    GAME.landmarks.update(dt);
-    GAME.robbery.update(dt);
-    GAME.derby.update(dt);
-    GAME.photo.update(dt);
-    GAME.cheats.update(dt);
+    if (GAME.volleyball && GAME.volleyball.update) GAME.volleyball.update(dt);
     // slow autosave heartbeat: health and ammo drift without touching cash,
     // and the save should never be more than ten seconds behind the life
     if (GAME.frame % 600 === 599 && GAME.player.state === 'alive') GAME.save();
@@ -986,10 +1013,12 @@
   GAME.applyQuality = function () {
     var q = QUALITY[GAME.quality];
     if (GAME.renderer) GAME.renderer.setPixelRatio(GAME.renderDpr());
-    if (GAME.camera) {
-      GAME.camera.far = q.far;
-      GAME.camera.updateProjectionMatrix();
+    if (GAME.cameraObj) {
+      // Keep sky dome (radius 1400) unclipped while culling ultra-far geometry beyond 1650m
+      GAME.cameraObj.far = Math.max(1650, q.far);
+      GAME.cameraObj.updateProjectionMatrix();
     }
+    if (GAME.gfxEnv && GAME.gfxEnv.syncQuality) GAME.gfxEnv.syncQuality();
     if (GAME.scene && GAME.scene.fog && GAME.lights) GAME.applyTimeOfDay(GAME.timeOfDay);
   };
   GAME.setQuality = function (name, quiet) {
@@ -1062,9 +1091,9 @@
       since = 0;
       if (ema > SHRINK_AT) scale = Math.max(FLOOR, scale - STEP);
       else if (ema < GROW_AT) scale = Math.min(1, scale + STEP);
-      // Only trim pixels once thinning the crowd has hit its floor; a
-      // five-star chase should lose bodies before it loses its picture.
-      if (ema > RES_SHRINK_AT && scale <= FLOOR + 0.09 && resCool <= 0 && GAME.renderScale > RES_MIN) {
+      // Trim renderScale smoothly if GPU fill-rate keeps frames > 23ms, even on High,
+      // and climb back cleanly once headroom returns.
+      if (ema > 23 && resCool <= 0 && GAME.renderScale > RES_MIN) {
         GAME.renderScale = Math.max(RES_MIN, GAME.renderScale - RES_STEP);
         resCool = RES_COOL;
         if (GAME.handleResize) GAME.handleResize();

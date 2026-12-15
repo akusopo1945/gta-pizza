@@ -31,7 +31,19 @@ GAME.interiors = (function () {
       floor: 0xd8c8a8, wall: 0xf6f1e6, trim: 0xb8a888, accent: 0x38b8c8, sofa: 0x3a8a9a,
       where: 'kamar tidur mewah di lantai atas' },
     { id: 'casino0', name: 'THE LUCKY GULL', kind: 'casino', w: 24, d: 18, h: 5.5,
-      floor: 0x6a1428, wall: 0x2a1236, trim: 0xffd24a, accent: 0xff4fa3, music: true }
+      floor: 0x6a1428, wall: 0x2a1236, trim: 0xffd24a, accent: 0xff4fa3, music: true },
+    { id: 'outlet_sitirejo', name: 'OUTLET HAP PIZZA SITIREJO', kind: 'pizza_outlet', w: 14, d: 12, h: 3.6,
+      floor: 0x3b221e, wall: 0xf4e8d4, trim: 0x8b1e2f, accent: 0xf5a623,
+      where: 'kasir pizza di belakang, oven kayu bakar, dan meja kafe' },
+    { id: 'club_kayutangan', name: 'KAYUTANGAN NIGHT CLUB', kind: 'nightclub', w: 22, d: 18, h: 5.2,
+      floor: 0x120a24, wall: 0x1c1032, trim: 0xff4fa8, accent: 0x38e8ff, music: true,
+      where: 'lantai dansa LED di tengah, DJ booth di belakang, VIP Bar di kiri' },
+    { id: 'warkop_kayutangan', name: 'WARKOP KAYUTANGAN 24 JAM', kind: 'warkop', w: 14, d: 11, h: 3.4,
+      floor: 0x3d2b22, wall: 0xe6d7c3, trim: 0x6e3b2e, accent: 0xffaa2b,
+      where: 'meja kopi & STJG di belakang, kursi gosip warga di kanan' },
+    { id: 'arcade_malang', name: 'MALANG RETRO ARCADE', kind: 'arcade', w: 18, d: 15, h: 4.4,
+      floor: 0x0b0e1e, wall: 0x141834, trim: 0x38e8ff, accent: 0xff4fa8, music: true,
+      where: 'kabinet Karate Showdown, Racing Cockpit, Pizza Invader, Jackpot & Konter Hadiah' }
   ];
   // Every business has a room too: walk in through the door, do your
   // business at the counter, walk out. One template per trade; each shop in
@@ -131,6 +143,10 @@ GAME.interiors = (function () {
     ring(room, ox, oz - d / 2 + 1.0, 0x8de8b0, 'EXIT — step on to go back out', exitRoom);
     if (room.kind === 'home') furnishHome(b, room);
     else if (room.kind === 'shop') furnishShop(b, room);
+    else if (room.kind === 'pizza_outlet') furnishPizzaOutlet(b, room);
+    else if (room.kind === 'nightclub') furnishNightClub(b, room);
+    else if (room.kind === 'warkop') furnishWarkop(b, room);
+    else if (room.kind === 'arcade') furnishArcade(b, room);
     else furnishCasino(b, room);
   }
 
@@ -494,6 +510,392 @@ GAME.interiors = (function () {
     });
     // and lights hung from the ceiling
     for (var cl = 0; cl < 3; cl++) glow(ox - 6 + cl * 6, h - 0.35, oz - 1, 1.2, 0.3, 1.2, 0xffe2a8);
+  }
+
+  // ---------- OUTLET HAP PIZZA SITIREJO ----------
+  function furnishPizzaOutlet(b, room) {
+    var ox = room.ox, oz = room.oz, w = room.w, d = room.d, h = room.h;
+    var back = oz + d / 2 - 2.1;
+    // Warm maroon counter at back
+    box(b, ox, 0.55, back, 7.6, 1.1, 1.0, 0x8b1e2f);
+    box(b, ox, 1.13, back, 7.8, 0.08, 1.12, 0xf5a623);
+    solid(ox, back, 7.8, 1.15, 1.2);
+    // Stacked pizza boxes on counter
+    for (var pb = 0; pb < 4; pb++) {
+      box(b, ox - 2.2, 1.22 + pb * 0.08, back, 0.52, 0.06, 0.52, pb % 2 ? 0xf5a623 : 0xffffff);
+    }
+    // Brick wood-fired oven behind counter + flickering fire + rising warm steam
+    box(b, ox + 2.4, 1.1, oz + d / 2 - 0.75, 2.4, 2.2, 1.3, 0x7c3424);
+    box(b, ox + 2.4, 2.55, oz + d / 2 - 0.75, 0.9, 1.1, 0.9, 0x4a2018);
+    var fireMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f });
+    var fireMesh = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.1), fireMat);
+    fireMesh.position.set(ox + 2.4, 0.95, oz + d / 2 - 1.42);
+    GAME.scene.add(fireMesh);
+    room.anim.push({ flicker: fireMesh, baseY: 0.95, phase: 0.5 });
+    for (var sm = 0; sm < 4; sm++) {
+      var steamMat = new THREE.MeshBasicMaterial({ color: 0xfff0d8, transparent: true, opacity: 0.35, depthWrite: false });
+      var puff = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 5), steamMat);
+      puff.position.set(ox + 2.4, 1.5, oz + d / 2 - 1.5);
+      GAME.scene.add(puff);
+      room.anim.push({ steam: puff, sx: ox + 2.4 + (sm - 1.5) * 0.14, sy: 1.35, sz: oz + d / 2 - 1.5, phase: sm * 1.6, hMax: 1.4 });
+    }
+    // HAP Pizza Cashier clerk + 2 dining customers
+    var clerk = figure(ox - 0.3, back + 0.9, Math.PI, { shirt: 0x8b1e2f, pants: 0xd8c8a8, skin: 0xc89878 });
+    room.anim.push({ fig: clerk, sway: 0.8 });
+    [[-3.8, -1.0], [3.8, -1.0], [-3.8, 1.8]].forEach(function (pt) {
+      table(b, ox + pt[0], oz + pt[1], 1.5, 1.5, 0, 0xd8c8a8, 2);
+    });
+    var cust1 = figure(ox - 3.8, oz - 2.0, 0, { shirt: 0x38bdf8, pants: 0x1e293b, skin: 0xd8a888 });
+    var cust2 = figure(ox + 3.8, oz - 2.0, 0, { shirt: 0xf472b6, pants: 0x262632, skin: 0xc89878 });
+    room.anim.push({ fig: cust1, sway: 1.1, chat: true });
+    room.anim.push({ fig: cust2, sway: 1.4, chat: true });
+    // Neon menu bar & pendant ceiling lights
+    glow(ox - 1.4, 2.45, oz + d / 2 - 0.08, 4.2, 0.75, 0.08, 0xffaa2b);
+    [-3.5, 0, 3.5].forEach(function (lx) { glow(ox + lx, h - 0.25, oz, 0.9, 0.2, 0.9, 0xffe4b5); });
+    // Interactive ring 1: Open Outlet HAP Pizza Sitirejo menu popup
+    ring(room, ox - 0.3, back - 1.25, 0xf5a623, '🍕 KASIR HAP PIZZA — injak untuk pilih menu pizza', function () {
+      if (GAME.shops) GAME.shops.open(PIZZA_SHOP);
+    });
+    // Interactive ring 2: Open Pizza Empire management
+    ring(room, ox + 3.6, back - 1.25, 0x38e8ff, '👑 MEJA MANAJEMEN — kelola HAP Pizza Empire', function () {
+      if (GAME.pizzaEmpire && GAME.pizzaEmpire.openDashboard) GAME.pizzaEmpire.openDashboard();
+      else GAME.hud.message('Sistem manajemen HAP Pizza Empire aktif di sini.', 2.2);
+    });
+  }
+
+  // ---------- KAYUTANGAN NIGHT CLUB (Full Club Atmosphere) ----------
+  var danceCD = 0, danceCombo = 0, danceComboT = 0, playerDanceT = 0, confettiBurstT = 0;
+  function furnishNightClub(b, room) {
+    var ox = room.ox, oz = room.oz, w = room.w, d = room.d, h = room.h;
+    var stageZ = oz + d / 2 - 2.6;
+    // Elevated DJ stage & booth
+    box(b, ox, 0.4, stageZ, 10.2, 0.8, 3.4, 0x22103c);
+    solid(ox, stageZ, 10.2, 3.4, 0.9);
+    box(b, ox, 1.35, stageZ - 0.5, 3.8, 1.1, 0.9, 0x10081c);
+    glow(ox, 1.45, stageZ - 0.98, 3.4, 0.55, 0.08, 0xff4fa8);
+    // 10 Animated LED Equalizer Bars behind DJ Booth
+    var eqCols = [0x38e8ff, 0x60a5fa, 0xa855f7, 0xff4fa8, 0xffaa2b];
+    for (var eq = 0; eq < 10; eq++) {
+      var eqMat = new THREE.MeshBasicMaterial({ color: eqCols[eq % eqCols.length] });
+      var eqBar = new THREE.Mesh(new THREE.BoxGeometry(0.48, 2.2, 0.1), eqMat);
+      eqBar.position.set(ox - 4.05 + eq * 0.9, 2.2, oz + d / 2 - 0.18);
+      GAME.scene.add(eqBar);
+      room.anim.push({ eqBar: eqBar, baseY: 1.2, phase: eq * 0.65 });
+    }
+    // Speakers flanking DJ stage
+    [-4.0, 4.0].forEach(function (sx) {
+      box(b, ox + sx, 1.7, stageZ, 1.4, 2.2, 1.2, 0x12121a);
+      glow(ox + sx, 2.1, stageZ - 0.62, 0.9, 0.9, 0.06, 0x38e8ff);
+    });
+    var dj = figure(ox, stageZ + 0.4, Math.PI, { shirt: 0xff4fa8, pants: 0x1a1a28, skin: 0xc89878 });
+    room.anim.push({ fig: dj, dance: true, style: 3, baseY: 0.8, sway: 0.2 });
+
+    // Rotating Disco Ball hanging from ceiling center
+    var disco = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.58, 1),
+      new THREE.MeshPhongMaterial({ color: 0xe2e8f0, emissive: 0x38e8ff, emissiveIntensity: 0.45, shininess: 140, flatShading: true })
+    );
+    disco.position.set(ox, h - 0.95, oz - 0.2);
+    GAME.scene.add(disco);
+    room.anim.push({ disco: disco });
+
+    // 2 Dynamic Rotating Club Strobe PointLights
+    var clubLightA = new THREE.PointLight(0xff4fa8, 2.6, 18);
+    clubLightA.position.set(ox - 3, h - 1.2, oz);
+    GAME.scene.add(clubLightA);
+    var clubLightB = new THREE.PointLight(0x38e8ff, 2.6, 18);
+    clubLightB.position.set(ox + 3, h - 1.2, oz);
+    GAME.scene.add(clubLightB);
+    room.anim.push({ clubLight: clubLightA, ox: ox, oz: oz, r: 4.5, phase: 0, hue0: 0.88 });
+    room.anim.push({ clubLight: clubLightB, ox: ox, oz: oz, r: 4.5, phase: Math.PI, hue0: 0.52 });
+
+    // Pulsing LED Dance Floor tiles in center
+    var tileCols = [0xff4fa8, 0x38e8ff, 0xffaa2b, 0xa855f7];
+    for (var tx = -2; tx <= 2; tx++) {
+      for (var tz = -2; tz <= 2; tz++) {
+        var tm = new THREE.MeshBasicMaterial({ color: tileCols[(Math.abs(tx + tz)) % 4], transparent: true, opacity: 0.6 });
+        var tile = new THREE.Mesh(new THREE.PlaneGeometry(1.58, 1.58), tm);
+        tile.rotation.x = -Math.PI / 2;
+        tile.position.set(ox + tx * 1.66, 0.03, oz - 0.2 + tz * 1.66);
+        GAME.scene.add(tile);
+        room.anim.push({ ledMat: tm, phase: (tx * 0.8 + tz * 0.6) });
+      }
+    }
+
+    // 3 Rotating Neon Laser Beams from ceiling
+    [-4.2, 0, 4.2].forEach(function (lx, idx) {
+      var lmat = new THREE.MeshBasicMaterial({
+        color: idx === 1 ? 0xffaa2b : (idx === 0 ? 0xff4fa8 : 0x38e8ff),
+        transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false
+      });
+      var beam = new THREE.Mesh(new THREE.ConeGeometry(2.1, 5.4, 12, 1, true), lmat);
+      beam.position.set(ox + lx, h - 2.6, oz - 0.2);
+      GAME.scene.add(beam);
+      room.anim.push({ laser: beam, phase: idx * 2.1 });
+    });
+
+    // Floating Neon Confetti / Haze Particles over Dance Floor
+    var confCols = [0xff4fa8, 0x38e8ff, 0xffd166, 0x8dffd8, 0xc084fc];
+    for (var cf = 0; cf < 22; cf++) {
+      var cm = new THREE.MeshBasicMaterial({ color: confCols[cf % confCols.length], transparent: true, opacity: 0.78 });
+      var cp = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.03), cm);
+      var cx0 = ox + ((cf * 37) % 10 - 5) * 1.1;
+      var cz0 = oz - 0.2 + ((cf * 53) % 10 - 5) * 0.9;
+      cp.position.set(cx0, 1 + (cf % 4), cz0);
+      GAME.scene.add(cp);
+      room.anim.push({ confetti: cp, cx: cx0, cz: cz0, hMax: h - 0.6, phase: cf * 0.7 });
+    }
+
+    // 12 Lively Dancing NPC Crowd with varied dance styles
+    var dancers = [
+      [-3.1, -2.0, 0.5, 0x38e8ff, 0], [3.0, -1.8, -0.5, 0xff8fd0, 1],
+      [-2.7, 1.5, 2.3, 0xffd166, 2],  [3.1, 1.4, -2.2, 0x8dffd8, 0],
+      [0.3, 2.7, Math.PI, 0xc084fc, 1], [-1.3, -2.8, 0.2, 0xf97316, 2],
+      [1.7, -2.7, -0.3, 0x22c55e, 0], [-4.2, -0.2, 1.4, 0xf43f5e, 1],
+      [4.2, 0.1, -1.5, 0x60a5fa, 2],  [-1.6, 2.5, 2.8, 0xfacc15, 0],
+      [1.9, 2.4, -2.8, 0xec4899, 1],  [-0.1, -3.4, 0.0, 0x2dd4bf, 2]
+    ];
+    dancers.forEach(function (dc, k) {
+      var df = figure(ox + dc[0], oz + dc[1], dc[2], { shirt: dc[3], pants: 0x181826, skin: k % 2 ? 0xc89878 : 0xd8a888 });
+      room.anim.push({ fig: df, dance: true, style: dc[4], baseY: 0, sway: k * 0.55 });
+    });
+
+    // VIP Bar on left wall
+    var barX = ox - w / 2 + 2.0, barZ = oz;
+    box(b, barX, 0.55, barZ, 1.2, 1.1, 7.6, 0x261236);
+    box(b, barX, 1.13, barZ, 1.35, 0.08, 7.8, 0xff4fa8);
+    solid(barX, barZ, 1.35, 7.8, 1.2);
+    glow(ox - w / 2 + 0.12, 2.5, barZ, 0.08, 0.9, 6.0, 0x38e8ff);
+    var bartender = figure(barX - 0.9, barZ, Math.PI / 2, { shirt: 0xffffff, pants: 0x181822, skin: 0xd8a888 });
+    room.anim.push({ fig: bartender, sway: 0.8, chat: true });
+
+    // VIP Lounge Sofas on right wall
+    couch(b, room, ox + w / 2 - 2.0, oz - 2.6, -1, 0, 0);
+    couch(b, room, ox + w / 2 - 2.0, oz + 2.6, -1, 0, 0);
+
+    // Interactive Ring 1: Dance Floor — Johan dances + Hype Combo tips
+    ring(room, ox, oz - 0.2, 0xff4fa8, '💃 LANTAI DANSA — injak untuk joget & raih Hype Combo!', function () {
+      if (GAME.time < danceCD) return;
+      danceCD = GAME.time + 2.6;
+      playerDanceT = 2.6;
+      danceCombo = (GAME.time < danceComboT) ? Math.min(5, danceCombo + 1) : 1;
+      danceComboT = GAME.time + 8.0;
+      var tip = (25 + Math.floor(Math.random() * 25)) * danceCombo;
+      GAME.addCash(tip);
+      if (GAME.audio && GAME.audio.pickup) GAME.audio.pickup();
+      GAME.hud.message('💃 HYPE COMBO x' + danceCombo + '! Johan goyang di lantai dansa — dapat tip Rp ' + tip + '!', 2.6);
+    });
+
+    // Interactive Ring 2: DJ Booth — Switch Club Music (including VICE VI OST FM!)
+    ring(room, ox, stageZ - 2.2, 0x38e8ff, '🎧 DJ BOOTH — ganti beat & stasiun musik klub', function () {
+      if (GAME.audio && GAME.audio.radio) {
+        GAME.audio.radio.start();
+        var st = GAME.audio.radio.switchStation(1);
+        if (st === 'RADIO OFF') st = GAME.audio.radio.switchStation(1);
+        GAME.audio.radio.setVolume(0.65);
+        GAME.hud.message('🎧 DJ Kayutangan memutar: ' + st + '!', 2.8);
+      }
+    });
+
+    // Interactive Ring 3: VIP Bar Popup (like The Lucky Gull bar!)
+    ring(room, barX + 1.45, barZ, 0xffaa2b, '🍸 KAYUTANGAN VIP BAR — injak untuk buka menu minuman', function () {
+      if (GAME.shops) GAME.shops.open(CLUB_BAR);
+    });
+  }
+
+  // ---------- WARKOP KAYUTANGAN 24 JAM ----------
+  var rumorCD = 0;
+  function furnishWarkop(b, room) {
+    var ox = room.ox, oz = room.oz, w = room.w, d = room.d, h = room.h;
+    var back = oz + d / 2 - 2.0;
+    box(b, ox, 0.52, back, 6.8, 1.04, 0.95, 0x5c3624);
+    box(b, ox, 1.07, back, 7.0, 0.08, 1.08, 0xd98a36);
+    solid(ox, back, 7.0, 1.1, 1.15);
+    box(b, ox - 1.8, 1.32, back, 0.28, 0.42, 0.28, 0xb71c1c);
+    box(b, ox + 1.5, 1.28, back, 0.35, 0.32, 0.35, 0xffe4b5);
+    // Rising hot coffee steam on counter
+    for (var cs = 0; cs < 3; cs++) {
+      var csm = new THREE.MeshBasicMaterial({ color: 0xfff8eb, transparent: true, opacity: 0.4, depthWrite: false });
+      var cp = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 5), csm);
+      cp.position.set(ox - 1.8, 1.6, back);
+      GAME.scene.add(cp);
+      room.anim.push({ steam: cp, sx: ox - 1.8 + (cs - 1) * 0.08, sy: 1.55, sz: back, phase: cs * 2.1, hMax: 0.85 });
+    }
+    // Glowing Wall TV playing match/news
+    var tvMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    var tvScreen = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.2, 0.08), tvMat);
+    tvScreen.position.set(ox - w / 2 + 0.12, 2.25, oz);
+    tvScreen.rotation.y = Math.PI / 2;
+    GAME.scene.add(tvScreen);
+    room.anim.push({ tv: tvScreen });
+
+    glow(ox, 2.35, oz + d / 2 - 0.1, 4.6, 0.65, 0.08, 0xffaa2b);
+    [-3.2, 0, 3.2].forEach(function (lx) { glow(ox + lx, h - 0.25, oz, 0.7, 0.2, 0.7, 0xffd27a); });
+
+    var barista = figure(ox, back + 0.9, Math.PI, { shirt: 0x3a5a40, pants: 0x222228, skin: 0xc89878 });
+    room.anim.push({ fig: barista, sway: 0.7, chat: true });
+
+    table(b, ox - 3.6, oz - 0.6, 1.6, 1.4, 0, 0x8d5b3e, 2);
+    table(b, ox + 3.6, oz - 0.6, 1.6, 1.4, 0, 0x8d5b3e, 2);
+    var patron1 = figure(ox + 3.6, oz + 0.5, Math.PI, { shirt: 0x3b82f6, pants: 0x262630, skin: 0xb88664 });
+    var patron2 = figure(ox - 3.6, oz + 0.5, Math.PI, { shirt: 0xf59e0b, pants: 0x1e293b, skin: 0xd8a888 });
+    room.anim.push({ fig: patron1, sway: 1.0, chat: true });
+    room.anim.push({ fig: patron2, sway: 1.5, chat: true });
+
+    ring(room, ox, back - 1.25, 0xffaa2b, '☕ MEJA ANGKRINGAN & WARKOP — injak untuk pilih menu', function () {
+      if (GAME.shops) GAME.shops.open(WARKOP_SHOP);
+    });
+
+    ring(room, ox + 2.2, oz - 0.6, 0x8dffd8, '🗣️ DENGAR GOSIP WARGA — bocoran event jalanan', function () {
+      if (GAME.time < rumorCD) {
+        GAME.hud.message('🗣️ Warga: "Cek jalanan di luar sana, kejadian tadi masih rame!"', 2.6);
+        return;
+      }
+      rumorCD = GAME.time + 20;
+      if (GAME.streetlife && GAME.streetlife.triggerRumor) {
+        var msg = GAME.streetlife.triggerRumor();
+        GAME.hud.message('🗣️ Gosip Warkop: ' + msg, 4.2);
+      } else {
+        GAME.hud.message('🗣️ Warga: "Malam ini Kayutangan rame banget, hati-hati razia polisi!"', 3.2);
+      }
+    });
+  }
+
+  // ---------- MALANG RETRO ARCADE (Premium Cyber-Neon Palace) ----------
+  function makePosterTex(title, sub, bg1, bg2, acc, icon) {
+    var cv = document.createElement('canvas');
+    cv.width = 256; cv.height = 384;
+    var g = cv.getContext('2d');
+    var gr = g.createLinearGradient(0, 0, 0, 384);
+    gr.addColorStop(0, bg1); gr.addColorStop(1, bg2);
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 384);
+    g.strokeStyle = acc; g.lineWidth = 10; g.strokeRect(10, 10, 236, 364);
+    g.fillStyle = 'rgba(255,255,255,0.08)';
+    for (var y = 24; y < 360; y += 22) g.fillRect(18, y, 220, 2);
+    g.textAlign = 'center';
+    g.font = '88px sans-serif'; g.fillStyle = '#fff'; g.fillText(icon, 128, 175);
+    g.fillStyle = acc; g.font = '900 26px sans-serif'; g.fillText(title, 128, 252);
+    g.fillStyle = '#f8fafc'; g.font = 'bold 16px monospace'; g.fillText(sub, 128, 290);
+    g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(28, 316, 200, 34);
+    g.fillStyle = '#ffe14f'; g.font = 'bold 14px monospace'; g.fillText('INSERT COIN · 25K', 128, 338);
+    var tex = new THREE.CanvasTexture(cv);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  function addArcadePoster(x, y, z, rotY, title, sub, bg1, bg2, acc, icon) {
+    var frm = new THREE.Mesh(new THREE.BoxGeometry(1.42, 2.08, 0.08), new THREE.MeshLambertMaterial({ color: 0x0b0f1e }));
+    frm.position.set(x, y, z); frm.rotation.y = rotY;
+    GAME.scene.add(frm);
+    var face = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.26, 1.90),
+      new THREE.MeshBasicMaterial({ map: makePosterTex(title, sub, bg1, bg2, acc, icon) })
+    );
+    face.position.set(x + Math.sin(rotY) * 0.05, y, z + Math.cos(rotY) * 0.05);
+    face.rotation.y = rotY;
+    GAME.scene.add(face);
+  }
+
+  function furnishArcade(b, room) {
+    var ox = room.ox, oz = room.oz, w = room.w, d = room.d, h = room.h;
+    var back = oz + d / 2;
+    var cabCols = [0xff4fa8, 0x38e8ff, 0xffaa2b, 0x22c55e, 0xa855f7, 0xef4444, 0xfacc15, 0x38bdf8];
+    var cabNames = ['KARATE', 'INVADER', 'DRIFT', 'JACKPOT'];
+
+    // 1. Cyber Neon Floor Grid + Ceiling Light Beams + Back Wall Marquee
+    for (var gx = -6; gx <= 6; gx += 3) glow(ox + gx, 0.015, oz, 0.08, 0.02, d - 1.2, gx === 0 ? 0xff4fa8 : 0x1e3a8a);
+    for (var gz = -5; gz <= 5; gz += 2.5) glow(ox, 0.015, oz + gz, w - 1.2, 0.02, 0.08, 0x164e63);
+    [-4.5, 0, 4.5].forEach(function (lx, li) {
+      glow(ox + lx, h - 0.16, oz, 0.36, 0.14, d - 2.4, li === 1 ? 0xffe14f : (li === 0 ? 0xff4fa8 : 0x38e8ff));
+    });
+    glow(ox, h - 0.55, back - 0.1, 7.6, 0.72, 0.16, 0xff4fa8);
+    glow(ox, h - 0.55, back - 0.18, 5.4, 0.44, 0.12, 0x38e8ff);
+
+    // 2. 8 Detailed Stand-Up CRT Arcade Cabinets (4 Left, 4 Right) with Marquee + Joystick Deck
+    for (var i = 0; i < 4; i++) {
+      var cz = oz - 4.2 + i * 2.35;
+      [-1, 1].forEach(function (side, si) {
+        var cx = ox + side * (w / 2 - 1.15);
+        var col = cabCols[(i * 2 + si) % cabCols.length];
+        // Cabinet body + control console deck + upper marquee overhang
+        box(b, cx, 0.98, cz, 0.95, 1.96, 1.05, 0x181c36);
+        box(b, cx - side * 0.42, 0.96, cz, 0.42, 0.16, 1.02, 0x0f172a);
+        box(b, cx - side * 0.25, 1.88, cz, 0.55, 0.26, 1.06, 0x11152c);
+        glow(cx - side * 0.54, 1.88, cz, 0.06, 0.20, 0.92, col);
+        // Joystick & glowing arcade buttons
+        glow(cx - side * 0.52, 1.08, cz - 0.22, 0.08, 0.14, 0.08, 0xff2a55);
+        glow(cx - side * 0.48, 1.05, cz + 0.15, 0.10, 0.05, 0.10, 0x38e8ff);
+        glow(cx - side * 0.48, 1.05, cz + 0.30, 0.10, 0.05, 0.10, 0xffe14f);
+        solid(cx, cz, 1.1, 1.1, 2.0);
+        var crt = new THREE.Mesh(
+          new THREE.BoxGeometry(0.08, 0.62, 0.82),
+          new THREE.MeshBasicMaterial({ color: col })
+        );
+        crt.position.set(cx - side * 0.49, 1.36, cz);
+        GAME.scene.add(crt);
+        room.anim.push({ tv: crt });
+      });
+    }
+
+    // 3. 2 Center Racing Cockpit Simulators (Neon Drift Arena Twin Cabs)
+    [-1.65, 1.65].forEach(function (rx, ri) {
+      var rz = oz - 1.2;
+      box(b, ox + rx, 0.28, rz, 1.25, 0.42, 2.1, 0x1e293b);
+      box(b, ox + rx, 0.82, rz - 0.55, 0.85, 0.95, 0.45, ri === 0 ? 0xff4fa8 : 0x38e8ff);
+      box(b, ox + rx, 1.05, rz + 0.72, 1.15, 1.25, 0.45, 0x0f172a);
+      glow(ox + rx, 1.25, rz + 0.47, 0.98, 0.62, 0.08, ri === 0 ? 0x38e8ff : 0xffaa2b);
+      solid(ox + rx, rz, 1.3, 2.1, 1.5);
+    });
+
+    // 4. VIP Prize & Trophy Counter at the Back + Glowing Trophy Display Case
+    box(b, ox, 0.14, back - 1.9, 9.2, 0.28, 3.4, 0x161b38);
+    box(b, ox, 0.65, back - 3.3, 7.2, 0.95, 0.85, 0x0f172a);
+    glow(ox, 1.14, back - 3.3, 7.25, 0.08, 0.88, 0x38e8ff);
+    solid(ox, back - 3.3, 7.3, 0.95, 1.2);
+    // Trophy cases
+    [-2.4, 2.4].forEach(function (tx) {
+      box(b, ox + tx, 1.1, back - 0.8, 1.5, 1.8, 0.8, 0x1e293b);
+      glow(ox + tx, 1.55, back - 0.8, 0.52, 0.65, 0.52, 0xffe14f);
+    });
+    var clerk = figure(ox, back - 2.1, Math.PI, { shirt: 0xffe14f, pants: 0x111827, skin: 0xd8a888, hair: 'bob', hairCol: 0x1a1210 });
+    room.anim.push({ fig: clerk, sway: 0.4 });
+
+    // 5. 6 Framed Glowing Retro Game Posters on Walls
+    addArcadePoster(ox - w / 2 + 0.06, 2.55, oz - 3.2, Math.PI / 2, 'KARATE', 'SHOWDOWN', '#3a0a24', '#120824', '#ff4fa8', '🥋');
+    addArcadePoster(ox - w / 2 + 0.06, 2.55, oz + 1.5, Math.PI / 2, 'INVADER', 'PIZZA 1986', '#06283d', '#090d24', '#38e8ff', '🕹️');
+    addArcadePoster(ox + w / 2 - 0.06, 2.55, oz - 3.2, -Math.PI / 2, 'NEON DRIFT', 'TURBO', '#2a0845', '#0a0f24', '#c084fc', '🏎️');
+    addArcadePoster(ox + w / 2 - 0.06, 2.55, oz + 1.5, -Math.PI / 2, 'JACKPOT', 'TRIPLE 777', '#3b2406', '#160c04', '#ffe14f', '🏆');
+    addArcadePoster(ox - 5.2, 2.45, back - 0.06, Math.PI, 'HAP PIZZA', 'VICE MALANG', '#3f0d1e', '#140812', '#fb7185', '🍕');
+    addArcadePoster(ox + 5.2, 2.45, back - 0.06, Math.PI, 'CYBER CUP', '2P CO-OP', '#06332c', '#06131c', '#4ade80', '🎮');
+
+    // 6. Lively Gamers & Spectators (6 NPCs actively playing)
+    var g1 = figure(ox - w / 2 + 2.3, oz - 4.2, -Math.PI / 2, { shirt: 0x38e8ff, pants: 0x1a1a28, skin: 0xc89878 });
+    var g2 = figure(ox - w / 2 + 2.3, oz + 0.5, -Math.PI / 2, { shirt: 0x4ade80, pants: 0x1e2030, skin: 0xd8a888 });
+    var g3 = figure(ox + w / 2 - 2.3, oz - 1.85, Math.PI / 2, { shirt: 0xff4fa8, pants: 0x1e2030, skin: 0xd8a888 });
+    var g4 = figure(ox + w / 2 - 2.3, oz + 2.85, Math.PI / 2, { shirt: 0xfacc15, pants: 0x111827, skin: 0xb08060 });
+    var g5 = figure(ox - 1.65, oz - 2.75, 0, { shirt: 0xc084fc, pants: 0x1e293b, skin: 0xd8a888 });
+    room.anim.push({ fig: g1, sway: 1.8, chat: true });
+    room.anim.push({ fig: g2, sway: 2.3, chat: true });
+    room.anim.push({ fig: g3, sway: 2.0, chat: true });
+    room.anim.push({ fig: g4, sway: 1.5, chat: true });
+    room.anim.push({ fig: g5, sway: 2.6, chat: true });
+
+    // 7. 5 Interactive Game Station Rings (4 direct-launch cabinets + Center Menu)
+    ring(room, ox, oz + 1.8, 0x38e8ff, '🕹️ PUSAT ARCADE — injak untuk pilih semua game', function () {
+      if (GAME.shops) GAME.shops.open(ARCADE_SHOP);
+    });
+    ring(room, ox - 5.6, oz - 3.0, 0xff4fa8, '🥋 KABINET KARATE SHOWDOWN (1P/2P) — injak untuk main!', function () {
+      if (GAME.arcade) GAME.arcade.open('karate');
+    });
+    ring(room, ox + 5.6, oz - 3.0, 0xc084fc, '🏎️ KABINET NEON DRIFT TURBO — injak untuk balap!', function () {
+      if (GAME.arcade) GAME.arcade.open('drift');
+    });
+    ring(room, ox - 5.6, oz + 1.8, 0x4ade80, '🕹️ KABINET PIZZA INVADER — injak untuk tembak alien!', function () {
+      if (GAME.arcade) GAME.arcade.open('invader');
+    });
+    ring(room, ox + 5.6, oz + 1.8, 0xffe14f, '🏆 MESIN NEON JACKPOT — injak untuk putar!', function () {
+      if (GAME.arcade) GAME.arcade.open('jackpot');
+    });
   }
 
   // ---------- the businesses ----------
@@ -873,7 +1275,37 @@ GAME.interiors = (function () {
   }
 
   // the counter at the bar is a shop like any other (shops.js, kind 'bar')
-  var BAR = { id: 'bar0', kind: 'bar', name: 'THE GULL BAR', tag: 'Drinks that put you back together', color: 0xff8fc8, at: { x: 0, z: 0 } };
+  var CUSTOM_VENUES = [
+    { id: 'outlet_sitirejo', kind: 'pizza_outlet', name: 'OUTLET HAP PIZZA SITIREJO', label: '🍕', color: '#f5a623', hex: 0xf5a623,
+      doorX: 339.5, doorZ: 68, outX: 340.8, outZ: 68, hint: '🍕 OUTLET HAP PIZZA SITIREJO — injak untuk masuk' },
+    { id: 'club_kayutangan', kind: 'nightclub', name: 'KAYUTANGAN NIGHT CLUB', label: '♫', color: '#ff4fa8', hex: 0xff4fa8,
+      doorX: -124, doorZ: -36.2, outX: -124, outZ: -37.8, hint: '🎶 KAYUTANGAN NIGHT CLUB — injak karpet merah untuk masuk' },
+    { id: 'warkop_kayutangan', kind: 'warkop', name: 'WARKOP KAYUTANGAN 24 JAM', label: '☕', color: '#ffaa2b', hex: 0xffaa2b,
+      doorX: -24, doorZ: -35.2, outX: -24, outZ: -36.8, hint: '☕ WARKOP KAYUTANGAN 24 JAM — injak untuk ngopi & dengar gosip' },
+    { id: 'arcade_malang', kind: 'arcade', name: 'MALANG RETRO ARCADE', label: '🕹', color: '#38e8ff', hex: 0x38e8ff,
+      doorX: 24, doorZ: 33.2, outX: 24, outZ: 34.8, hint: '🕹️ MALANG RETRO ARCADE — injak untuk main arcade' }
+  ];
+  function stepOutletDoor(dt) {
+    var P = GAME.player;
+    for (var i = 0; i < CUSTOM_VENUES.length; i++) {
+      var v = CUSTOM_VENUES[i];
+      if (v.mesh) v.mesh.material.opacity = 0.55 + 0.25 * Math.sin(GAME.time * 3.2 + i);
+      if (!P || P.state !== 'alive' || P.inCar) { v.armed = true; continue; }
+      var d2 = U.dist2(P.pos.x, P.pos.z, v.doorX, v.doorZ);
+      if (d2 > 2.4 * 2.4) v.armed = true;
+      if (d2 < 18) GAME.hud.setPoiHint(v.hint);
+      if (v.armed && d2 < 1.35 * 1.35 && !GAME.shopOpen && !GAME.paused) {
+        v.armed = false;
+        enter({ id: v.id, kind: v.kind, name: v.name, x: v.outX, z: v.outZ, at: { x: v.outX, z: v.outZ } });
+        return;
+      }
+    }
+  }
+  var CLUB_BAR = { id: 'clubbar0', kind: 'clubbar', name: 'KAYUTANGAN VIP BAR', tag: 'Koktail neon, tequila & VIP Bottle Service', color: '#ff4fa8', at: { x: 0, z: 0 } };
+  var WARKOP_SHOP = { id: 'warkop0', kind: 'warkop_menu', name: 'ANGKRINGAN & WARKOP KAYUTANGAN', tag: 'Kopi Tubruk, STJG, Nasi Kucing & gosip warga 24 Jam', color: '#ffaa2b', at: { x: 0, z: 0 } };
+  var PIZZA_SHOP = { id: 'pizzaout0', kind: 'pizza_menu', name: 'KASIR OUTLET HAP PIZZA SITIREJO', tag: 'Pizza oven kayu bakar hangat & manajemen cabang', color: '#f5a623', at: { x: 0, z: 0 } };
+  var ARCADE_SHOP = { id: 'arcade0', kind: 'arcade_menu', name: 'MALANG RETRO ARCADE', tag: 'Pilih mesin arcade & rebut jackpot neon', color: '#38e8ff', at: { x: 0, z: 0 } };
+  var BAR = { id: 'bar0', kind: 'bar', name: 'THE GULL BAR', tag: 'Minuman segar & koktail khas The Lucky Gull', color: 0xff8fc8, at: { x: 0, z: 0 } };
   // and so is the wardrobe at home (kind 'wardrobe')
   var WARDROBE = { id: 'wardrobe0', kind: 'wardrobe', name: 'YOUR WARDROBE', tag: 'Everything you own, on hangers', color: 0xff8fd0, at: { x: 0, z: 0 } };
 
@@ -891,6 +1323,19 @@ GAME.interiors = (function () {
       ROOMS.push(room);
       byId[loc.id] = room;
     });
+    if (GAME.scene) {
+      var og = new THREE.RingGeometry(0.65, 1.05, 24);
+      for (var vi = 0; vi < CUSTOM_VENUES.length; vi++) {
+        var cv = CUSTOM_VENUES[vi];
+        if (cv.mesh) continue;
+        var om = new THREE.MeshBasicMaterial({ color: cv.hex, side: THREE.DoubleSide, transparent: true, opacity: 0.72 });
+        cv.mesh = new THREE.Mesh(og, om);
+        cv.mesh.rotation.x = -Math.PI / 2;
+        cv.mesh.position.set(cv.doorX, 0.16, cv.doorZ);
+        cv.armed = true;
+        GAME.scene.add(cv.mesh);
+      }
+    }
     for (var i = 0; i < ROOMS.length; i++) {
       byId[ROOMS[i].id] = ROOMS[i];
       buildRoom(b, ROOMS[i], i);
@@ -1183,7 +1628,7 @@ GAME.interiors = (function () {
   // ---------- going in and out ----------
   function enterable(loc) {
     if (!loc || !byId[loc.id]) return false;
-    if (loc.kind === 'casino' || byId[loc.id].kind === 'shop') return true;
+    if (loc.kind === 'casino' || byId[loc.id].kind === 'shop' || byId[loc.id].kind === 'pizza_outlet' || byId[loc.id].kind === 'nightclub' || byId[loc.id].kind === 'warkop' || byId[loc.id].kind === 'arcade') return true;
     return loc.kind === 'safehouse' && !!(GAME.shops && GAME.shops.owns(loc.sh.id));
   }
   // true when the mat has been dealt with here — gone in, or turned away.
@@ -1192,7 +1637,7 @@ GAME.interiors = (function () {
     var room = byId[loc.id], P = GAME.player;
     if (!room || cur || pending) return false;
     // (a shop can be popped into mid-job, the way its doormat always could)
-    if (GAME.missions && GAME.missions.active && room.kind !== 'shop') {
+    if (GAME.missions && GAME.missions.active && room.kind !== 'shop' && room.kind !== 'pizza_outlet' && room.kind !== 'nightclub' && room.kind !== 'warkop' && room.kind !== 'arcade') {
       GAME.hud.message('Jangan sekarang — kamu sedang dalam misi.', 2.2);
       return true;
     }
@@ -1227,8 +1672,13 @@ GAME.interiors = (function () {
           : ' — ' + room.where + '. The mat by the door takes you out.')
         : room.kind === 'shop' ? room.hello + (GAME.police.wanted > 0 && room.shop !== 'bribe' ? ' The law is waiting outside.' : '')
             + (room.shop === 'bank' && GAME.heist && GAME.heist.bankHint ? GAME.heist.bankHint() : '')
-          : ' — the wheel is at the back, the bar on the left. The mat by the door takes you out.'), room.shop === 'bank' ? 7 : 4);
-      if (room.music && GAME.audio.radio && !GAME.audio.muted) GAME.audio.radio.setVolume(0.45);
+          : room.where ? ' — ' + room.where + '.'
+            : ' — the wheel is at the back, the bar on the left. The mat by the door takes you out.'), room.shop === 'bank' ? 7 : 4);
+      if (room.music && GAME.audio.radio) {
+        GAME.audio.radio.start();
+        if (GAME.audio.radio.off) GAME.audio.radio.switchStation(1);
+        if (!GAME.audio.muted) GAME.audio.radio.setVolume(room.kind === 'nightclub' ? 0.68 : 0.45);
+      }
       GAME.applyTimeOfDay(GAME.timeOfDay);   // the room's own light (main.js)
       GAME.track('interior-' + room.id);
       if (room.kind === 'casino' && GAME.lola) GAME.lola.first('casino');
@@ -1301,7 +1751,7 @@ GAME.interiors = (function () {
       }
       return;
     }
-    if (!cur) { if (!wheelRide) stepLift(dt); stepWheel(dt); return; }
+    if (!cur) { if (!wheelRide) stepLift(dt); stepWheel(dt); stepOutletDoor(dt); return; }
     if (P.state !== 'alive') return;
     var room = cur.room, hint = '', hd = 1e9;
     for (var i = 0; i < room.rings.length; i++) {
@@ -1322,15 +1772,95 @@ GAME.interiors = (function () {
     if (GAME.derby && GAME.derby.holding) hint = GAME.derby.holdHint();
     GAME.hud.setPoiHint(hint);
     var t = GAME.time;
+    // Johan dancing animation while hype dance timer is active
+    if (playerDanceT > 0 && P.mesh && P.mesh.userData && P.mesh.userData.joints) {
+      playerDanceT = Math.max(0, playerDanceT - dt);
+      var pj = P.mesh.userData.joints, pb = Math.sin(t * 9.5);
+      pj.armL.rotation.x = -2.1 + pb * 0.55;
+      pj.armR.rotation.x = -2.1 - pb * 0.55;
+      pj.torso.rotation.y = Math.sin(t * 4.75) * 0.25;
+      if (pj.legL) pj.legL.rotation.x = pb * 0.22;
+      if (pj.legR) pj.legR.rotation.x = -pb * 0.22;
+    }
+    if (confettiBurstT > 0) confettiBurstT = Math.max(0, confettiBurstT - dt);
+    var beatSpeed = confettiBurstT > 0 ? 11.5 : 8.2;
     for (var a = 0; a < room.anim.length; a++) {
       var an = room.anim[a];
       if (an.wheel) an.wheel.rotation.z += dt * 0.35;
+      else if (an.ledMat) an.ledMat.opacity = 0.25 + 0.62 * (0.5 + 0.5 * Math.sin(t * beatSpeed * 0.8 + an.phase));
+      else if (an.laser) { an.laser.rotation.z = Math.sin(t * 1.8 + an.phase) * 0.55; an.laser.rotation.x = Math.cos(t * 1.4 + an.phase) * 0.4; }
+      else if (an.disco) { an.disco.rotation.y += dt * 1.3; an.disco.rotation.x = Math.sin(t * 0.7) * 0.15; }
+      else if (an.eqBar) {
+        var sc = 0.25 + 0.85 * Math.abs(Math.sin(t * beatSpeed * 0.6 + an.phase) * Math.cos(t * 2.7 + an.phase));
+        an.eqBar.scale.y = sc;
+        an.eqBar.position.y = an.baseY + sc * 1.1;
+      }
+      else if (an.clubLight) {
+        var ang = t * 1.4 + an.phase;
+        an.clubLight.position.x = an.ox + Math.cos(ang) * an.r;
+        an.clubLight.position.z = an.oz + Math.sin(ang) * an.r;
+        an.clubLight.intensity = (confettiBurstT > 0 ? 3.4 : 2.2) + Math.sin(t * beatSpeed + an.phase) * 0.9;
+      }
+      else if (an.confetti) {
+        var fall = confettiBurstT > 0 ? 2.4 : 0.7;
+        an.confetti.position.y -= dt * fall;
+        if (an.confetti.position.y < 0.3) an.confetti.position.y = an.hMax;
+        an.confetti.position.x = an.cx + Math.sin(t * 2.2 + an.phase) * 0.45;
+        an.confetti.rotation.x += dt * 3.5;
+        an.confetti.rotation.y += dt * 2.8;
+      }
+      else if (an.flicker) {
+        var fl = 0.82 + 0.28 * Math.sin(t * 14 + an.phase) * Math.cos(t * 7.3);
+        an.flicker.scale.y = fl;
+        an.flicker.position.y = an.baseY + (fl - 1) * 0.18;
+      }
+      else if (an.steam) {
+        var cy = ((t * 0.55 + an.phase) % 1);
+        an.steam.position.set(an.sx + Math.sin(t * 2.4 + an.phase) * 0.12, an.sy + cy * an.hMax, an.sz);
+        an.steam.scale.setScalar(0.65 + cy * 1.1);
+        an.steam.material.opacity = (1 - cy) * 0.38;
+      }
       else if (an.pole) an.pole.rotation.y += dt * 1.6;
       else if (an.turntable) an.turntable.rotation.y += dt * an.rate;
-      else if (an.tv) an.tv.material.color.setHSL((t * 0.05) % 1, 0.45, 0.45 + 0.08 * Math.sin(t * 9) * Math.sin(t * 2.3));
+      else if (an.tv) an.tv.material.color.setHSL((t * 0.09) % 1, 0.55, 0.48 + 0.1 * Math.sin(t * 9) * Math.sin(t * 2.3));
       else if (an.blink) an.blink.visible = Math.sin(t * 4 + an.phase) > -0.3;
       else if (an.fig) {
         var j = an.fig.userData.joints, s = Math.sin(t * 1.6 + an.sway * 7);
+        if (an.dance) {
+          var b1 = Math.sin(t * beatSpeed + an.sway * 3.1);
+          var b2 = Math.cos(t * (beatSpeed * 0.5) + an.sway * 2.3);
+          an.fig.position.y = (an.baseY || 0) + Math.abs(b1) * (confettiBurstT > 0 ? 0.16 : 0.10);
+          j.torso.rotation.y = b2 * 0.34;
+          j.torso.rotation.z = b2 * 0.08;
+          if (j.head) j.head.rotation.x = Math.sin(t * beatSpeed + an.sway) * 0.16;
+          if (an.style === 0) {
+            // Hands up club wave
+            j.armL.rotation.x = -2.35 + b1 * 0.45;
+            j.armR.rotation.x = -2.35 - b1 * 0.45;
+          } else if (an.style === 1) {
+            // Pumping groove
+            j.armL.rotation.x = -1.1 + b1 * 0.65;
+            j.armR.rotation.x = -1.1 - b1 * 0.65;
+          } else if (an.style === 3) {
+            // DJ scratching + hyping crowd
+            j.armL.rotation.x = -1.0 + Math.sin(t * 12) * 0.25;
+            j.armR.rotation.x = -2.4 + b1 * 0.4;
+          } else {
+            // Side-to-side sway & clap
+            j.armL.rotation.x = -1.5 + b2 * 0.5;
+            j.armR.rotation.x = -1.5 + b2 * 0.5;
+          }
+          if (j.legL) j.legL.rotation.x = b1 * 0.22;
+          if (j.legR) j.legR.rotation.x = -b1 * 0.22;
+          continue;
+        }
+        if (an.chat) {
+          j.torso.rotation.y = Math.sin(t * 1.3 + an.sway * 4) * 0.16;
+          if (j.head) j.head.rotation.x = Math.sin(t * 3.4 + an.sway * 3) * 0.12;
+          j.armL.rotation.x = -0.5 + Math.sin(t * 2.6 + an.sway) * 0.28;
+          j.armR.rotation.x = -0.4 - Math.sin(t * 2.1 + an.sway) * 0.24;
+          continue;
+        }
         if (an.fan && GAME.derby && GAME.derby.cheering) {
           // come on, number four!
           var c = Math.sin(t * 9 + an.sway * 5);
@@ -1434,6 +1964,12 @@ GAME.interiors = (function () {
     lift: function () { return lift; },
     liftDoors: function () { return doorOpen; },
     rooms: function () { return ROOMS; },
-    bar: BAR
+    venueBlips: function () {
+      return CUSTOM_VENUES.map(function (v) {
+        return { id: v.id, name: v.name, label: v.label, color: v.color, x: v.doorX, z: v.doorZ };
+      });
+    },
+    bar: BAR,
+    triggerClubParty: function () { confettiBurstT = 10.0; playerDanceT = 3.2; }
   };
 })();

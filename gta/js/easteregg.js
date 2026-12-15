@@ -1391,7 +1391,7 @@ GAME.easteregg = (function () {
     }
 
     var P1 = GAME.player;
-    if (!P1 || !P1.pos || isTransitioning) return;
+    if (!P1 || !P1.pos || isTransitioning || P1.inCar || (P1.exitGraceT || 0) > 0) return;
 
     if (GAME.cinematics && GAME.cinematics.isPlaying()) {
       if (promptEl) promptEl.style.display = 'none';

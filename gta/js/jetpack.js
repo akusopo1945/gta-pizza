@@ -809,7 +809,7 @@ GAME.jetpack = (function () {
     if (!P || !P.pos) return;
 
     // 2. Check Pedestal Proximity for Equip
-    if (!p1.active) {
+    if (!p1.active && !P.inCar && (P.exitGraceT || 0) <= 0) {
       pedestals.forEach(function (ped) {
         var dist = Math.hypot(P.pos.x - ped.x, P.pos.z - ped.z);
         var hDiff = Math.abs(P.pos.y - ped.y);

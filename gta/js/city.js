@@ -63,7 +63,7 @@ GAME.city = (function () {
   // ocean mesh, the drown check and the spawners without any of them knowing
   // there is more than one.
   city.islands = [{
-    id: 'costa', name: 'Isla Rosa', centre: { x: -70, z: 0 },
+    id: 'costa', name: 'Isla Java', centre: { x: -70, z: 0 },
     contains: function (x, z) {
       return x <= city.shoreline(z) + 2 && x >= city.westShore(z) &&
         z >= city.northShore(x) && z <= city.southShore(x);
@@ -289,6 +289,8 @@ GAME.city = (function () {
     if (city.isOnPier(x, z) && x > BOARDWALK_X1) return 0.5;
     if (x > BOARDWALK_X0 && x <= BOARDWALK_X1) return 0.3;
     if (city.isOnSand(x, z)) {
+      // Flat raised level for the two Pro Beach Volleyball courts so lines & feet sit flush
+      if (Math.abs(x - 388) <= 5.0 && (Math.abs(z - 184) <= 7.2 || Math.abs(z - 22) <= 7.2)) return 0.16;
       var sh = city.shoreline(z);
       var t = U.clamp((x - SAND_X0) / Math.max(1, sh - SAND_X0), 0, 1);
       return 0.25 - 0.85 * t;
@@ -356,24 +358,24 @@ GAME.city = (function () {
   // The shore you would actually crawl out onto. Every landmass answers for
   // its own coast; the mainland's is four curves, the island's is one.
   city.washAshore = function (x, z) {
-    var best = null, bd = 1e18;
-    var unlocked = !GAME.isla || GAME.isla.isOpen();
-    for (var i = 0; i < city.islands.length; i++) {
-      var isl = city.islands[i];
-      // you do not wash up on a shore the game has not opened yet — drowning
-      // in the channel is not a ferry to the locked island
-      if (isl.id !== 'costa' && !unlocked) continue;
-      var c = isl.centre || { x: -70, z: 0 };
-      var d = U.dist2(x, z, c.x, c.z);
-      if (d < bd) { bd = d; best = isl; }
-    }
-    if (best && best.shorePoint) return best.shorePoint(x, z);
+    // Always pick the closest ACTUAL dry shoreline (not island centre) so Malang beach
+    // never washes a player 220m+ across the strait onto Pulau Madura.
     var px = U.clamp(x, -560, 560), pz = U.clamp(z, -560, 560);
-    if (px > city.shoreline(pz)) px = city.shoreline(pz) - 22;
-    if (px < city.westShore(pz)) px = city.westShore(pz) + 24;
-    if (pz < city.northShore(px)) pz = city.northShore(px) + 24;
-    if (pz > city.southShore(px)) pz = city.southShore(px) - 24;
-    return { x: px, z: pz };
+    if (px > city.shoreline(pz) - 10) px = city.shoreline(pz) - 18;
+    if (px < city.westShore(pz) + 10) px = city.westShore(pz) + 20;
+    if (pz < city.northShore(px) + 10) pz = city.northShore(px) + 20;
+    if (pz > city.southShore(px) - 10) pz = city.southShore(px) - 20;
+    var bestPt = { x: px, z: pz };
+    var bd = U.dist2(x, z, px, pz);
+    var unlocked = !GAME.isla || GAME.isla.isOpen();
+    for (var i = 1; i < city.islands.length; i++) {
+      var isl = city.islands[i];
+      if (!unlocked || !isl.shorePoint) continue;
+      var pt = isl.shorePoint(x, z);
+      var d = U.dist2(x, z, pt.x, pt.z);
+      if (d < bd) { bd = d; bestPt = pt; }
+    }
+    return bestPt;
   };
 
   city.districtName = function (x, z) {
@@ -448,7 +450,11 @@ GAME.city = (function () {
     { minX: -146, maxX: -124, minZ: 194, maxZ: 218 },  // Lola's lock-up by the harbour (heist.js)
     { minX: -448, maxX: -408, minZ: -200, maxZ: -160 },
     { minX: 252, maxX: 292, minZ: -440, maxZ: -400 },
-    { minX: -225, maxX: -175, minZ: -225, maxZ: -175 }   // Taman Monumen Pesawat SUHAT (Lahan Terbuka Hijau & Bebas Jalan)
+    { minX: -225, maxX: -175, minZ: -225, maxZ: -175 },  // Taman Monumen Pesawat SUHAT (Lahan Terbuka Hijau & Bebas Jalan)
+    { minX: 316, maxX: 342, minZ: 58, maxZ: 78 },        // OUTLET HAP PIZZA SITIREJO (off x=350 & z=50 roads)
+    { minX: -138, maxX: -110, minZ: -39, maxZ: -14 },    // KAYUTANGAN NIGHT CLUB
+    { minX: -36, maxX: -12, minZ: -39, maxZ: -14 },      // WARKOP KAYUTANGAN 24 JAM
+    { minX: 12, maxX: 36, minZ: 12, maxZ: 39 }           // MALANG RETRO ARCADE
   ];
   function overlapsReserved(minX, maxX, minZ, maxZ) {
     for (var i = 0; i < reserved.length; i++) {
@@ -1029,6 +1035,7 @@ GAME.city = (function () {
     stripInfill(batches);
     buildPOIs(batches, atlas);
     buildBeach(scene, batches);
+    buildCityLiveness(batches);
     buildSky(scene);
 
     // no boundary walls: the surrounding sea is the soft boundary
@@ -1498,6 +1505,292 @@ GAME.city = (function () {
       if (ok) tryBuilding(batches.blkGeneric, x, z, w, dep, h, facadeShade('residential', shades, x, z), 28);
     }
     if (rng() < 0.4) city.palmSpots.push({ x: cx + U.randRange(rng, -30, 30), z: cz + U.randRange(rng, -30, 30), s: U.randRange(rng, 0.8, 1.1) });
+  }
+
+  // ---------- dense Malang urban liveness (infill rukos, Tabebuya trees, street carts, Kayutangan lights & new venues) ----------
+  function buildCityLiveness(batches) {
+    var lrng = mulberry32(20261215);
+    function hitsSolid(cx, cz, w, d) {
+      var list = city.hash.query(cx, cz, Math.max(w, d) * 0.65 + 4);
+      var hw = w / 2 + 1.2, hd = d / 2 + 1.2;
+      for (var i = 0; i < list.length; i++) {
+        var b = list[i];
+        if (Math.abs(cx - b.x) < hw + b.hw && Math.abs(cz - b.z) < hd + b.hd) return true;
+      }
+      return false;
+    }
+    function addTree(tx, tz, style) {
+      if (overlapsRoad(tx - 1.5, tx + 1.5, tz - 1.5, tz + 1.5)) return;
+      if (hitsSolid(tx, tz, 2.2, 2.2)) return;
+      var trunkH = 2.6 + lrng() * 1.4;
+      batches.wood.addBox(tx, trunkH / 2, tz, 0.48, trunkH, 0.48, 0, 0x4b3629, 0);
+      var c1 = style === 'pink' ? 0xf48fb1 : style === 'gold' ? 0xffd54f : (lrng() < 0.5 ? 0x2d6a3e : 0x3a7d44);
+      var c2 = style === 'pink' ? 0xf8bbd0 : style === 'gold' ? 0xffe082 : 0x4b9452;
+      var r = 2.4 + lrng() * 1.3;
+      batches.wood.addBox(tx, trunkH + 1.1, tz, r * 1.35, 1.8, r * 1.35, 0, c1, 0);
+      batches.wood.addBox(tx + 0.35, trunkH + 2.2, tz - 0.25, r * 0.95, 1.3, r * 0.95, 0, c2, 0);
+      addSolid(tx, tz, 0.7, 0.7, trunkH, 'prop');
+    }
+    function addBench(bx, bz, alongX) {
+      if (overlapsRoad(bx - 1.2, bx + 1.2, bz - 1.2, bz + 1.2) || hitsSolid(bx, bz, 2.2, 1.2)) return;
+      var w = alongX ? 2.1 : 0.65, d = alongX ? 0.65 : 2.1;
+      batches.wood.addBox(bx, 0.45, bz, w, 0.14, d, 0, 0x7c4d2e, 0);
+      batches.wood.addBox(bx, 0.85, bz + (alongX ? 0.24 : 0), alongX ? w : 0.14, 0.52, alongX ? 0.14 : d, 0, 0x653b22, 0);
+    }
+    function addGerobak(gx, gz, alongX) {
+      if (overlapsRoad(gx - 1.5, gx + 1.5, gz - 1.5, gz + 1.5) || hitsSolid(gx, gz, 2.4, 1.6)) return;
+      var w = alongX ? 1.9 : 1.1, d = alongX ? 1.1 : 1.9;
+      var cartCol = lrng() < 0.5 ? 0x2a7fb8 : 0xc84b31;
+      batches.wood.addBox(gx, 0.75, gz, w, 0.95, d, 0, cartCol, 0);
+      batches.wood.addBox(gx, 1.75, gz, w + 0.35, 0.18, d + 0.35, 0, 0xf5a623, 0);
+      batches.marks.addBox(gx, 1.42, gz, w * 0.65, 0.22, d * 0.65, 0, 0xfff0b3, 0);
+      addSolid(gx, gz, w, d, 1.8, 'prop');
+    }
+
+    // 1. Exterior: KAYUTANGAN NIGHT CLUB (-124, -26) facing north toward z=-50
+    (function () {
+      var x = -124, z = -26, w = 18, d = 16, h = 11;
+      batches.generic.addBox(x, h / 2, z, w, h, d, 0, 0x1b1230, 0);
+      addSolid(x, z, w, d, h);
+      // Glowing neon pink & cyan architectural strips
+      batches.marks.addBox(x, h - 0.5, z - d / 2 - 0.12, w + 0.4, 0.45, 0.24, 0, 0xff4fa8, 0);
+      batches.marks.addBox(x, 4.4, z - d / 2 - 0.12, w - 1.2, 0.35, 0.24, 0, 0x38e8ff, 0);
+      batches.marks.addBox(x, 7.6, z - d / 2 - 0.16, 12, 1.4, 0.22, 0, 0xff4fa8, 0);
+      // Canopy + velvet carpet entrance (north side z=-36)
+      batches.wood.addBox(x, 3.8, z - d / 2 - 1.8, 7.6, 0.42, 3.4, 0, 0x2c1545, 0);
+      batches.marks.addBox(x, 0.12, z - d / 2 - 2.0, 3.6, 0.08, 4.2, 0, 0xb71c1c, 0);
+    })();
+
+    // 2. Exterior: WARKOP KAYUTANGAN 24 JAM (-24, -26) facing north toward z=-50
+    (function () {
+      var x = -24, z = -26, w = 14, d = 14, h = 6.4;
+      batches.generic.addBox(x, h / 2, z, w, h, d, 0, 0x6e3b2e, 0);
+      addSolid(x, z, w, d, h);
+      batches.wood.addBox(x, h + 0.4, z, w + 0.8, 0.8, d + 0.8, 0, 0x3b231c, 0);
+      // Warm timber awning & glowing amber lanterns
+      batches.wood.addBox(x, 3.2, z - d / 2 - 1.6, 11.5, 0.28, 3.2, 0, 0xd98a36, 0);
+      [-4, 0, 4].forEach(function (ox) {
+        batches.marks.addBox(x + ox, 2.75, z - d / 2 - 2.4, 0.45, 0.45, 0.45, 0, 0xffd166, 0);
+      });
+      batches.marks.addBox(x, 4.8, z - d / 2 - 0.14, 9.2, 1.1, 0.2, 0, 0xffaa2b, 0);
+    })();
+
+    // 3. Exterior: MALANG RETRO ARCADE (24, 24) — Premium Cyber-Retro Palace facing south z=50
+    (function () {
+      var x = 24, z = 24, w = 18, d = 14, h = 9.4;
+      batches.generic.addBox(x, h / 2, z, w, h, d, 0, 0x11152c, 0);
+      addSolid(x, z, w, d, h);
+      // Stepped crown + corner neon architectural pillars
+      batches.generic.addBox(x, h + 0.7, z, w - 2.4, 1.4, d - 2.0, 0, 0x1a2042, 0);
+      batches.marks.addBox(x, h + 1.45, z + (d - 2.0) / 2 + 0.12, w - 2.2, 0.26, 0.22, 0, 0xff4fa8, 0);
+      batches.marks.addBox(x, h - 0.25, z + d / 2 + 0.14, w + 0.4, 0.36, 0.24, 0, 0x38e8ff, 0);
+      [-w / 2 + 0.4, w / 2 - 0.4].forEach(function (ox) {
+        batches.marks.addBox(x + ox, h / 2, z + d / 2 + 0.12, 0.28, h - 0.8, 0.24, 0, ox < 0 ? 0xff4fa8 : 0x38e8ff, 0);
+      });
+      // Rooftop Giant 3D Retro Joystick + Glowing CRT Monitor Billboard
+      batches.wood.addBox(x - 3.6, h + 2.6, z + 1.5, 2.2, 2.4, 1.8, 0, 0x1e293b, 0);
+      batches.marks.addBox(x - 3.6, h + 2.7, z + 2.45, 1.75, 1.65, 0.16, 0, 0x38e8ff, 0);
+      batches.wood.addBox(x + 3.4, h + 1.9, z + 1.5, 2.2, 0.8, 2.2, 0, 0x0f172a, 0);
+      batches.wood.addBox(x + 3.4, h + 3.0, z + 1.5, 0.28, 1.8, 0.28, 0, 0xe2e8f0, 0);
+      batches.marks.addBox(x + 3.4, h + 4.05, z + 1.5, 1.05, 1.05, 1.05, 0, 0xff2a55, 0);
+      // Glowing Marquee Sign + Entrance Canopy + 4 Illuminated Poster Lightboxes
+      batches.marks.addBox(x, 6.2, z + d / 2 + 0.18, 12.6, 1.45, 0.26, 0, 0xffaa2b, 0);
+      batches.wood.addBox(x, 3.65, z + d / 2 + 1.7, 9.6, 0.36, 3.4, 0, 0x1f274d, 0);
+      batches.marks.addBox(x, 3.85, z + d / 2 + 3.4, 9.8, 0.16, 0.18, 0, 0x38e8ff, 0);
+      // Illuminated Game Poster Lightboxes flanking entrance
+      [[-6.4, 0xff4fa8], [-4.4, 0x38e8ff], [4.4, 0x4ade80], [6.4, 0xffe14f]].forEach(function (ps) {
+        batches.wood.addBox(x + ps[0], 2.0, z + d / 2 + 0.12, 1.45, 2.15, 0.16, 0, 0x0b0f20, 0);
+        batches.marks.addBox(x + ps[0], 2.0, z + d / 2 + 0.22, 1.18, 1.85, 0.08, 0, ps[1], 0);
+      });
+      // Glass doors + Cyber Checkered Welcome Carpet + Neon Bollards
+      batches.marks.addBox(x, 1.65, z + d / 2 + 0.08, 3.4, 3.1, 0.12, 0, 0x7dd3fc, 0);
+      batches.marks.addBox(x, 0.12, z + d / 2 + 2.0, 4.4, 0.08, 4.0, 0, 0x38e8ff, 0);
+      batches.marks.addBox(x, 0.14, z + d / 2 + 2.0, 3.2, 0.06, 3.2, 0, 0xff4fa8, 0);
+      [-2.5, 2.5].forEach(function (bx) {
+        batches.wood.addBox(x + bx, 0.55, z + d / 2 + 3.8, 0.24, 1.1, 0.24, 0, 0x1e293b, 0);
+        batches.marks.addBox(x + bx, 1.15, z + d / 2 + 3.8, 0.3, 0.24, 0.3, 0, bx < 0 ? 0xff4fa8 : 0x38e8ff, 0);
+      });
+    })();
+
+    // 4. Kayutangan Heritage Overhead String Lights along z=-50 boulevard (-144..44)
+    for (var kx = -140; kx <= 40; kx += 20) {
+      batches.wood.addBox(kx, 3.8, -40.5, 0.26, 7.6, 0.26, 0, 0x24222c, 0);
+      batches.wood.addBox(kx, 3.8, -59.5, 0.26, 7.6, 0.26, 0, 0x24222c, 0);
+      for (var bulb = -7; bulb <= 7; bulb += 3.5) {
+        var sag = 7.1 - 0.45 * (1 - (bulb * bulb) / 64);
+        batches.marks.addBox(kx, sag, -50 + bulb, 0.32, 0.32, 0.32, 0, 0xffd27a, 0);
+      }
+    }
+
+    // 5. Dense Malang Infill Rukos, Shade/Tabebuya Trees, Benches & Street Carts across blocks
+    var rukoCols = [0xc9a98d, 0xb88b72, 0x9aa89b, 0xd4c2a5, 0xa892a8, 0xc49a82, 0x8fa3b0];
+    var awningCols = [0xb71c1c, 0xd97706, 0x1d6f7a, 0x6b21a8, 0x2e7d32, 0xc2410c];
+    for (var xi = 0; xi < R.length - 1; xi++) {
+      for (var zi = 0; zi < R.length - 1; zi++) {
+        var bx0 = R[xi] + 13, bx1 = R[xi + 1] - 13;
+        var bz0 = R[zi] + 13, bz1 = R[zi + 1] - 13;
+        var midX = (bx0 + bx1) / 2, midZ = (bz0 + bz1) / 2;
+        if (midX > 345) continue;
+
+        // Try placing 2-3 low-rise Malang infill rukos inside empty pockets of every block
+        var spots = [
+          [bx0 + 11, bz0 + 11], [bx1 - 11, bz0 + 11],
+          [bx0 + 11, bz1 - 11], [bx1 - 11, bz1 - 11],
+          [midX, bz0 + 11], [midX, bz1 - 11]
+        ];
+        for (var si = 0; si < spots.length; si++) {
+          if (lrng() > 0.58) continue;
+          var rx = spots[si][0] + (lrng() - 0.5) * 4;
+          var rz = spots[si][1] + (lrng() - 0.5) * 4;
+          var rw = 10 + Math.floor(lrng() * 6);
+          var rd = 10 + Math.floor(lrng() * 6);
+          var rh = 7 + Math.floor(lrng() * 7);
+          if (overlapsReserved(rx - rw / 2 - 2, rx + rw / 2 + 2, rz - rd / 2 - 2, rz + rd / 2 + 2)) continue;
+          if (overlapsRoad(rx - rw / 2 - 1, rx + rw / 2 + 1, rz - rd / 2 - 1, rz + rd / 2 + 1)) continue;
+          if (hitsSolid(rx, rz, rw + 2, rd + 2)) continue;
+          var rcol = rukoCols[Math.floor(lrng() * rukoCols.length)];
+          batches.blkGeneric.addBox(rx, rh / 2, rz, rw, rh, rd, 0, rcol, 22, true);
+          addSolid(rx, rz, rw, rd, rh);
+          // Colorful ground-floor shop awning + parapet roof cap
+          var awCol = awningCols[Math.floor(lrng() * awningCols.length)];
+          batches.wood.addBox(rx, 3.1, rz + (rz < midZ ? -rd / 2 - 0.9 : rd / 2 + 0.9), rw * 0.84, 0.25, 1.8, 0, awCol, 0);
+          batches.wood.addBox(rx, rh + 0.35, rz, rw + 0.4, 0.7, rd + 0.4, 0, 0x3b3545, 0);
+        }
+
+        // Roadside Shade & Tabebuya Trees + Benches + Street Carts on block perimeter sidewalks
+        var edgePts = [
+          [midX - 18, bz0 - 2.2, true], [midX + 18, bz0 - 2.2, true],
+          [midX - 18, bz1 + 2.2, true], [midX + 18, bz1 + 2.2, true],
+          [bx0 - 2.2, midZ, false], [bx1 + 2.2, midZ, false]
+        ];
+        for (var ei = 0; ei < edgePts.length; ei++) {
+          var ep = edgePts[ei];
+          if (overlapsReserved(ep[0] - 3, ep[0] + 3, ep[1] - 3, ep[1] + 3)) continue;
+          var roll = lrng();
+          if (roll < 0.48) {
+            var tStyle = roll < 0.11 ? 'pink' : roll < 0.19 ? 'gold' : 'green';
+            addTree(ep[0], ep[1], tStyle);
+          } else if (roll < 0.62) {
+            addBench(ep[0], ep[1], ep[2]);
+          } else if (roll < 0.70) {
+            addGerobak(ep[0], ep[1], ep[2]);
+          }
+        }
+      }
+    }
+
+    // 6. Vice-Malang Beach Assets near Suramadu Bridge (Lifeguard towers, umbrellas, sunbeds, volleyball courts, surfboards, Beach Shack & campfires)
+    (function buildBeachProps() {
+      var brng = mulberry32(771215);
+      function addLifeguardTower(lx, lz) {
+        // 4 wooden stilts
+        [[-1.3, -1.3], [1.3, -1.3], [-1.3, 1.3], [1.3, 1.3]].forEach(function (st) {
+          batches.wood.addBox(lx + st[0], 1.6, lz + st[1], 0.24, 3.2, 0.24, 0, 0x8d6e63, 0);
+        });
+        // Deck + white cabin + red slanted roof + red lifebuoy
+        batches.wood.addBox(lx, 3.2, lz, 3.4, 0.22, 3.4, 0, 0xd7ccc8, 0);
+        batches.wood.addBox(lx, 4.3, lz, 2.8, 2.0, 2.6, 0, 0xf8fafc, 0);
+        batches.wood.addBox(lx, 5.5, lz, 3.4, 0.32, 3.2, 0, 0xdc2626, 0);
+        batches.marks.addBox(lx - 1.45, 4.1, lz, 0.12, 0.75, 0.75, 0, 0xef4444, 0);
+        // Access ladder on west side
+        batches.wood.addBox(lx - 1.85, 1.6, lz, 0.16, 3.2, 0.9, 0, 0xa1887f, 0);
+        addSolid(lx, lz, 3.2, 3.2, 5.5, 'prop');
+      }
+      addLifeguardTower(392, 112);
+      addLifeguardTower(392, 202);
+      addLifeguardTower(392, -90);
+
+      // 2 Premium Pro Beach Volleyball Arenas near bridge (388, 184) and (388, 22)
+      [[388, 184], [388, 22]].forEach(function (vc) {
+        var vx = vc[0], vz = vc[1];
+        // Levelled wooden deck frame + groomed golden sand court pad (prevents sloping sand from burying lines)
+        batches.wood.addBox(vx, 0.05, vz, 10.0, 0.22, 14.4, 0, 0x0f172a, 0);
+        batches.wood.addBox(vx, 0.08, vz, 9.4, 0.18, 13.8, 0, 0xe6c78c, 0);
+        // Crisp glowing court boundary lines + center attack/service ticks (always above court pad at y=0.19)
+        batches.marks.addBox(vx, 0.19, vz - 6.5, 8.74, 0.04, 0.18, 0, 0x38e8ff, 0);
+        batches.marks.addBox(vx, 0.19, vz + 6.5, 8.74, 0.04, 0.18, 0, 0x38e8ff, 0);
+        batches.marks.addBox(vx - 4.3, 0.19, vz, 0.18, 0.04, 13.18, 0, 0x38e8ff, 0);
+        batches.marks.addBox(vx + 4.3, 0.19, vz, 0.18, 0.04, 13.18, 0, 0x38e8ff, 0);
+        batches.marks.addBox(vx, 0.185, vz, 8.6, 0.03, 0.10, 0, 0xff4fa8, 0);
+        // Net posts, white top tape, net mesh, and red/white sidelines antennas
+        batches.wood.addBox(vx - 4.45, 1.45, vz, 0.18, 2.9, 0.18, 0, 0xf8fafc, 0);
+        batches.wood.addBox(vx + 4.45, 1.45, vz, 0.18, 2.9, 0.18, 0, 0xf8fafc, 0);
+        batches.wood.addBox(vx, 2.22, vz, 8.75, 0.68, 0.06, 0, 0x1e293b, 0);
+        batches.marks.addBox(vx, 2.58, vz, 8.8, 0.11, 0.09, 0, 0xffffff, 0);
+        batches.marks.addBox(vx, 1.86, vz, 8.8, 0.07, 0.07, 0, 0xffaa2b, 0);
+        batches.marks.addBox(vx - 4.3, 2.85, vz, 0.07, 0.7, 0.07, 0, 0xff2a55, 0);
+        batches.marks.addBox(vx + 4.3, 2.85, vz, 0.07, 0.7, 0.07, 0, 0xff2a55, 0);
+        // Referee high chair on east post + 4 Corner Stadium Floodlights
+        batches.wood.addBox(vx + 4.95, 1.15, vz, 0.7, 2.1, 0.7, 0, 0x334155, 0);
+        batches.marks.addBox(vx + 4.95, 2.25, vz, 0.75, 0.18, 0.75, 0, 0xffe14f, 0);
+        [[-5.0, -7.2], [5.0, -7.2], [-5.0, 7.2], [5.0, 7.2]].forEach(function (fl) {
+          batches.wood.addBox(vx + fl[0], 2.2, vz + fl[1], 0.16, 4.4, 0.16, 0, 0x1e293b, 0);
+          batches.marks.addBox(vx + fl[0], 4.45, vz + fl[1], 0.65, 0.24, 0.35, 0, 0xfff8dc, 0);
+        });
+      });
+
+      // Gubuk Es Kelapa Muda (Beach Shack) at (380, 128) right near Suramadu Bridge
+      (function () {
+        var sx = 380, sz = 128;
+        [[-2.2, -2.2], [2.2, -2.2], [-2.2, 2.2], [2.2, 2.2]].forEach(function (p) {
+          batches.wood.addBox(sx + p[0], 1.5, sz + p[1], 0.24, 3.0, 0.24, 0, 0x6d4c41, 0);
+        });
+        batches.wood.addBox(sx, 3.2, sz, 5.6, 0.55, 5.6, 0, 0xc29246, 0);
+        batches.wood.addBox(sx, 3.7, sz, 3.8, 0.45, 3.8, 0, 0xa87932, 0);
+        batches.wood.addBox(sx - 1.4, 0.55, sz, 1.0, 1.1, 3.8, 0, 0x8d5b3e, 0);
+        batches.marks.addBox(sx - 2.3, 2.65, sz, 0.16, 0.55, 3.6, 0, 0x38e8ff, 0);
+        [-1.8, 0, 1.8].forEach(function (oz) {
+          batches.marks.addBox(sx - 2.4, 2.85, sz + oz, 0.32, 0.32, 0.32, 0, 0xffd166, 0);
+        });
+        addSolid(sx, sz, 4.6, 4.6, 3.6, 'prop');
+      })();
+
+      // Wooden canoes docked near shoreline + campfire log rings
+      [[407, 134], [407, 224], [407, -110]].forEach(function (cn) {
+        batches.wood.addBox(cn[0], 0.25, cn[1], 1.1, 0.45, 3.8, 0.15, 0x7c4a2d, 0);
+        batches.wood.addBox(cn[0], 0.48, cn[1], 0.9, 0.12, 3.2, 0.15, 0x38bdf8, 0);
+      });
+      [[396, 124], [396, 214]].forEach(function (cf) {
+        batches.wood.addBox(cf[0], 0.16, cf[1], 1.3, 0.3, 1.3, 0.4, 0x4a3222, 0);
+        [[-2.0, 0], [2.0, 0], [0, -2.0], [0, 2.0]].forEach(function (lg) {
+          batches.wood.addBox(cf[0] + lg[0], 0.26, cf[1] + lg[1], lg[0] ? 0.5 : 1.5, 0.42, lg[1] ? 0.5 : 1.5, 0, 0x6d4c41, 0);
+        });
+      });
+
+      // Tiki Torches flanking Beach Shack & beach walkway
+      [[377, 123], [377, 133], [385, 123], [385, 133], [377, 178], [377, 190]].forEach(function (tk) {
+        batches.wood.addBox(tk[0], 0.95, tk[1], 0.12, 1.9, 0.12, 0, 0x5c3a21, 0);
+        batches.wood.addBox(tk[0], 1.92, tk[1], 0.24, 0.24, 0.24, 0, 0x3b2314, 0);
+        batches.marks.addBox(tk[0], 2.14, tk[1], 0.22, 0.34, 0.22, 0, 0xff7b1a, 0);
+      });
+
+      // Beach Umbrellas, Sunbeds, Towels, Cooler Boxes & Surfboards along sand strip
+      city.beachSunbeds = [];
+      var umbCols = [0xff4fa8, 0x38e8ff, 0xffd166, 0xf97316, 0x4ade80, 0xc084fc];
+      var towelCols = [0xf472b6, 0x60a5fa, 0xfacc15, 0x34d399, 0xfb923c];
+      var zones = [[-140, -105], [-72, 6], [38, 54], [88, 102], [154, 166], [218, 236], [284, 380]];
+      for (var zi = 0; zi < zones.length; zi++) {
+        for (var bz = zones[zi][0]; bz <= zones[zi][1]; bz += 12) {
+          var bx = 381 + brng() * 14;
+          var uCol = umbCols[Math.floor(brng() * umbCols.length)];
+          var tCol = towelCols[Math.floor(brng() * towelCols.length)];
+          // Beach umbrella pole + canopy
+          batches.wood.addBox(bx, 1.25, bz, 0.12, 2.5, 0.12, 0, 0xe2e8f0, 0);
+          batches.wood.addBox(bx, 2.55, bz, 2.8, 0.28, 2.8, 0.3, uCol, 0);
+          batches.wood.addBox(bx, 2.75, bz, 1.6, 0.2, 1.6, 0.3, 0xffffff, 0);
+          // Sunbed + towel directly under umbrella shade
+          batches.wood.addBox(bx + 0.9, 0.22, bz, 2.0, 0.18, 0.85, 0, 0xf8fafc, 0);
+          batches.wood.addBox(bx + 0.9, 0.33, bz, 1.75, 0.05, 0.72, 0, tCol, 0);
+          city.beachSunbeds.push({ x: bx + 0.9, z: bz });
+          // Optional surfboard stuck in sand or cooler box
+          if (brng() < 0.45) {
+            batches.wood.addBox(bx - 1.4, 1.0, bz + 0.8, 0.55, 2.1, 0.12, 0.25, uCol, 0);
+          } else {
+            batches.wood.addBox(bx - 1.1, 0.28, bz - 0.8, 0.65, 0.48, 0.45, 0, 0x38bdf8, 0);
+          }
+        }
+      }
+    })();
   }
 
   function buildPOIs(batches, atlas) {
@@ -2043,7 +2336,7 @@ GAME.city = (function () {
     // 🍕 HAP PIZZA HEADQUARTERS & OUTLET SITIREJO
     // ==========================================
     // Posisi di seberang titik spawn player (356, 40) -> kita buat outlet di (342, 40)
-    var HQ_X = 338, HQ_Z = 40, HQ_W = 16, HQ_D = 18, HQ_H = 10;
+    var HQ_X = 328, HQ_Z = 68, HQ_W = 16, HQ_D = 16, HQ_H = 10;
     // Gedung utama bernuansa Maroon (#8b1e2f) & Cream (#d8c8a8)
     batches.generic.addBox(HQ_X, HQ_H / 2, HQ_Z, HQ_W, HQ_H, HQ_D, 0, 0x8b1e2f, 0);
     addSolid(HQ_X, HQ_Z, HQ_W, HQ_D, HQ_H);
@@ -2095,12 +2388,12 @@ GAME.city = (function () {
     // Daerah Asli Lahir HAP PIZZA (Plaza Tepi Pantai Lemahduwur)
     // ==========================================
     // Terletak di taman plaza pinggir jalan Lemahduwur (x: 368, z: 46) — bebas hambatan lalu lintas jalan raya
-    var MON_X = 368, MON_Z = 46;
+    var MON_X = 376, MON_Z = 68;
 
-    // Plaza paving batu marmer luas di pinggir pantai
-    batches.generic.addBox(MON_X, 0.25, MON_Z, 14, 0.5, 14, 0, 0x1d1a24, 0);
+    // Plaza paving batu marmer luas di pinggir pantai (bebas jalan x=350 & z=50)
+    batches.generic.addBox(MON_X, 0.25, MON_Z, 12, 0.5, 12, 0, 0x1d1a24, 0);
     // Lis pembatas emas plaza
-    batches.marks.addBox(MON_X, 0.52, MON_Z, 14.4, 0.1, 14.4, 0, 0xf5a623, 0);
+    batches.marks.addBox(MON_X, 0.52, MON_Z, 12.4, 0.1, 12.4, 0, 0xf5a623, 0);
 
     // Pondasi tugu bertingkat marmer gelap
     batches.generic.addBox(MON_X, 1.4, MON_Z, 7, 1.8, 7, 0, 0x2a1a2e, 0);

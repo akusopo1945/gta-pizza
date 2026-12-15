@@ -1920,7 +1920,7 @@ GAME.aquatics = (function () {
 
   function checkBeachDiscoveryTrigger() {
     var P = GAME.player, C = GAME.city;
-    if (!P || P.state !== 'alive' || (GAME.cinematics && GAME.cinematics.isPlaying())) return;
+    if (!P || P.state !== 'alive' || P.inCar || (P.exitGraceT || 0) > 0 || (GAME.cinematics && GAME.cinematics.isPlaying())) return;
 
     // Check if on eastern beach sands (X: 374 to 445, |Z| < 320)
     var onBeach = (P.pos.x >= 374 && P.pos.x <= 445 && Math.abs(P.pos.z) < 320);
@@ -2192,7 +2192,7 @@ GAME.aquatics = (function () {
     }
 
     // 2. Smuggler Underwater Cave & Underground Bunker
-    if (smugglerCaveData) {
+    if (smugglerCaveData && !P.inCar && (P.exitGraceT || 0) <= 0) {
       // 2a. Enter Cave Mouth underwater -> Teleport into Dry Bunker
       var cDist = Math.hypot(P.pos.x - smugglerCaveData.mouthPos.x, P.pos.z - smugglerCaveData.mouthPos.z);
       var cDy = Math.abs(P.pos.y - smugglerCaveData.mouthPos.y);

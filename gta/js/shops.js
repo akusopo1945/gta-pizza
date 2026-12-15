@@ -346,11 +346,43 @@ GAME.shops = (function () {
     else if (have) { row.noPrice = true; row.chip = 'PAKAI'; row.idle = forSale ? 'TERBELI' : ''; }
     return row;
   }
+  // ---------- Easter Egg OST Cassettes (sold at THREADS clothing & accessories) ----------
+  var OST_TRACKS = [
+    { id: 'flower_hurricane', title: 'Flower In A Hurricane (GTA VI OST)', artist: 'VICE VI ARCHIVE', file: '/assets/audio/ost/flower-in-a-hurricane.mp3', price: 5000 }
+  ];
+  GAME.ostCatalog = OST_TRACKS;
+  (function loadOstManifest() {
+    if (typeof fetch !== 'function') return;
+    fetch('/assets/audio/ost/tracks.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (list) {
+      if (Array.isArray(list) && list.length) {
+        OST_TRACKS.length = 0;
+        for (var i = 0; i < list.length; i++) OST_TRACKS.push(list[i]);
+      }
+    }).catch(function () {});
+  })();
+  function ownedOstList() {
+    GAME.prefs = GAME.prefs || {};
+    if (!Array.isArray(GAME.prefs.ownedOst)) GAME.prefs.ownedOst = [];
+    return GAME.prefs.ownedOst;
+  }
+
   function dressItems() {
     var o = outfit(), c = closet(), rows = [];
     HEADWEAR.forEach(function (h) { rows.push(clothesRow('head', h, o, c, true)); });
     SHIRTS.forEach(function (s) { rows.push(clothesRow('shirt', s, o, c, true)); });
     PANTS.forEach(function (s) { rows.push(clothesRow('pants', s, o, c, true)); });
+    var ownedOst = ownedOstList();
+    OST_TRACKS.forEach(function (t) {
+      var has = ownedOst.indexOf(t.id) >= 0;
+      rows.push({
+        id: 'ost_' + t.id,
+        name: '💿 KASET OST · ' + t.title,
+        price: has ? 0 : (t.price || 5000),
+        owned: has,
+        sw: '#ff4fa8',
+        ds: has ? 'Easter Egg Dimiliki — buka radio VICE VI OST FM untuk mendengarkan!' : 'Easter Egg Langka! Beli untuk membuka & memutar di radio VICE VI OST FM.'
+      });
+    });
     return rows;
   }
   function wardrobeItems() {
@@ -426,9 +458,9 @@ GAME.shops = (function () {
       { id: 'game_blackjack', name: 'BLACKJACK MEJA', ds: 'Enam dek, dealer berdiri di 17, blackjack bayar 3:2.', price: 0, noPrice: true, verb: 'MAIN' },
       { id: 'game_roulette', name: 'ROULETTE AMERIKA', ds: 'Merah/hitam, lusin, kolom, atau lurus. Ada 0 dan 00.', price: 0, noPrice: true, verb: 'MAIN' },
       { id: 'game_slots', name: 'MESIN SLOTS', ds: 'Tiga gulungan, satu garis. Berlian itu jackpot.', price: 0, noPrice: true, verb: 'MAIN' },
-      { id: 'bet100', name: 'SPIN THE WHEEL · $100', ds: 'Mostly it eats your money. Mostly.', price: 100, verb: 'SPIN' },
-      { id: 'bet500', name: 'SPIN THE WHEEL · $500', ds: 'Now it’s interesting.', price: 500, verb: 'SPIN' },
-      { id: 'bet2000', name: 'SPIN THE WHEEL · $2,000', ds: 'The gull always wins. Probably.', price: 2000, verb: 'SPIN' }
+      { id: 'bet100', name: 'PUTAR RODA · Rp 100K', ds: 'Taruhan ringan, peluang menang cepat.', price: 100, verb: 'PUTAR' },
+      { id: 'bet500', name: 'PUTAR RODA · Rp 500K', ds: 'Taruhan menengah, hadiah mulai terasa.', price: 500, verb: 'PUTAR' },
+      { id: 'bet2000', name: 'PUTAR RODA · Rp 2 Jt', ds: 'Taruhan kelas kakap di The Lucky Gull.', price: 2000, verb: 'PUTAR' }
     ];
   }
 
@@ -439,12 +471,12 @@ GAME.shops = (function () {
   function barItems() {
     var P = GAME.player;
     var rows = [
-      { id: 'cuba', name: 'CUBA LIBRE', price: 40, ds: P.health >= 100 ? 'You’re fine — but it’s a nice drink.' : 'A good long swallow: +35 health.' },
-      { id: 'punch', name: 'NEON PUNCH', price: 120, ds: 'Back on your feet: health full.' },
-      { id: 'special', name: 'THE GULL SPECIAL', price: 400, ds: 'Health full and armor strapped on. Don’t ask what’s in it.' }
+      { id: 'cuba', name: '🍸 CUBA LIBRE', price: 40, ds: P.health >= 100 ? 'Kondisimu prima — tapi minuman ini tetap nikmat.' : 'Segar di tenggorokan: +35 HP.' },
+      { id: 'punch', name: '🍹 NEON PUNCH', price: 120, ds: 'Kembali bugar seketika: Full HP.' },
+      { id: 'special', name: '🥃 THE GULL SPECIAL', price: 400, ds: 'Full HP + Full Armor. Racikan rahasia bartender.' }
     ];
     if (GAME.drunk && GAME.drunk.cutOff) {
-      rows.forEach(function (r) { r.off = true; r.ds = 'The bartender has cut you off. Come back when you can see straight.'; });
+      rows.forEach(function (r) { r.off = true; r.ds = 'Bartender menyetopmu. Keluar cari udara dulu sampai sadar!'; });
     }
     return rows;
   }
@@ -454,10 +486,214 @@ GAME.shops = (function () {
     else P.health = 100;
     if (id === 'special') P.armor = 100;
     var d = GAME.drunk ? GAME.drunk.drink(BAR_PROOF[id] || 1) : null;
-    note(!d || d.after === 0 ? (id === 'special' ? 'The bartender winks.' : 'Cheers.')
-      : d.after < 0.5 ? 'You feel that one.' : d.after < 1 ? 'The room has started to swim.'
-        : 'The bar is spinning, and everything is neon.');
+    note(!d || d.after === 0 ? (id === 'special' ? 'Bartender mengedipkan mata.' : 'Cheers! Nikmat.')
+      : d.after < 0.5 ? 'Mulai terasa hangat di kepala.' : d.after < 1 ? 'Ruangan mulai terasa bergoyang.'
+        : '🤢 Bar mulai berputar — segera keluar ke udara terbuka!');
     GAME.track('bar-drink');
+  }
+
+  // ---------- Kayutangan Night Club VIP Bar (popup like The Lucky Gull) ----------
+  var CLUB_PROOF = { mojito: 1.2, vice_shot: 2.2, eliksir: 2.6, bottle: 3.0 };
+  function clubBarItems() {
+    var cut = !!(GAME.drunk && GAME.drunk.cutOff);
+    var rows = [
+      { id: 'mojito', name: '🍸 MALANG NEON MOJITO', price: 45, off: cut,
+        ds: cut ? 'Bartender menyetopmu! Pesan air mineral atau keluar cari udara.' : 'Segar & manis: +35 HP (alkohol ringan).' },
+      { id: 'vice_shot', name: '🥃 VICE VI TEQUILA SHOT', price: 90, off: cut,
+        ds: cut ? 'Bartender menyetopmu! Pesan air mineral atau keluar cari udara.' : 'Langsung hangat di tenggorokan: +65 HP (cepat mabuk).' },
+      { id: 'eliksir', name: '⚡ KAYUTANGAN SPECIAL', price: 220, off: cut,
+        ds: cut ? 'Bartender menyetopmu! Pesan air mineral atau keluar cari udara.' : 'Full HP + 50 Armor. Racikan keras khas lantai dansa.' },
+      { id: 'bottle', name: '🍾 VIP BOTTLE SERVICE', price: 350, off: cut,
+        ds: cut ? 'Bartender menyetopmu! Pesan air mineral atau keluar cari udara.' : 'Full HP + Full Armor + Pesta Confetti 10 detik seluruh klub!' },
+      { id: 'air_mineral', name: '💧 AIR MINERAL DINGIN', price: 20,
+        ds: 'Menetralkan perut: +15 HP & sedikit meredakan mabuk.' }
+    ];
+    return rows;
+  }
+  function buyClubBar(id) {
+    var P = GAME.player;
+    if (id === 'air_mineral') {
+      P.health = Math.min(100, P.health + 15);
+      if (GAME.drunk && GAME.drunk.booze > 0 && GAME.drunk.sober) {
+        if (GAME.drunk.booze <= 2.5) GAME.drunk.sober();
+        else GAME.drunk.drink(-1.5);
+      }
+      note('💧 Air dingin menyegarkan tenggorokan (+15 HP).');
+      return;
+    }
+    if (id === 'mojito') P.health = Math.min(100, P.health + 35);
+    else if (id === 'vice_shot') P.health = Math.min(100, P.health + 65);
+    else P.health = 100;
+    if (id === 'eliksir') P.armor = Math.max(P.armor, 50);
+    if (id === 'bottle') {
+      P.armor = 100;
+      if (GAME.interiors && GAME.interiors.triggerClubParty) GAME.interiors.triggerClubParty();
+      if (GAME.audio && GAME.audio.sting) GAME.audio.sting('win');
+    }
+    var d = GAME.drunk ? GAME.drunk.drink(CLUB_PROOF[id] || 1.5) : null;
+    if (id === 'bottle') note('🍾 VIP BOTTLE SERVICE! Seluruh Kayutangan Club bersorak & hujan confetti!');
+    else note(!d || d.after === 0 ? '🍸 Cheers! Musik klub makin terasa.'
+      : d.after < 0.5 ? '🍸 Mulai hangat di kepala...'
+        : d.after < 1 ? '🍸 Lampu neon mulai berputar di pandanganmu.'
+          : '🤢 Terlalu banyak minum — segera keluar ke udara terbuka!');
+    GAME.track('club-drink');
+  }
+
+  // ---------- Warkop / Angkringan Kayutangan 24 Jam ----------
+  function warkopItems() {
+    return [
+      { id: 'kopi_tubruk', name: '☕ KOPI TUBRUK MALANG', price: 15, ds: 'Kopi hitam kental: +30 HP & langsung hilangkan mabuk/mual!' },
+      { id: 'nasi_kucing', name: '🍙 NASI KUCING + SATE USUS', price: 25, ds: 'Menu klasik angkringan: +45 HP.' },
+      { id: 'stjg', name: '🥛 STJG PANAS (SUSU TELOR JAHE)', price: 35, ds: 'Stamina ekstra: +60 HP, +25 Armor & hilangkan mabuk!' },
+      { id: 'mie_nyemek', name: '🍜 MIE NYEMEK PEDAS', price: 40, ds: 'Hangat & mengenyangkan: Full HP.' },
+      { id: 'gosip', name: '🗣️ TRAKTIR WARGA (BOCORAN EVENT)', price: 20, verb: 'TANYA', ds: 'Traktir kopi warga untuk bocoran & memicu Random Event GTA VI terdekat!' },
+      { id: 'misteri_clue', name: '🕵️ PETUNJUK MISTERI KOTA & MADURA (' + (GAME.mysteries ? GAME.mysteries.found + '/' + GAME.mysteries.total : '0/5') + ')', price: 25, verb: 'TANYA', ds: 'Bisikan warga soal fenomena aneh di Malang Raya & Pulau Madura (UFO, hantu, monster laut, dll).' },
+      { id: 'misteri_jurnal', name: '📓 BUKA JURNAL INVESTIGASI MISTERI', price: 0, noPrice: true, verb: 'BUKA', ds: 'Baca teka-teki aktif, progres Relay Madura, urutan Relik 1928 & jebakan mematikan.' }
+    ];
+  }
+  function buyWarkop(id) {
+    var P = GAME.player;
+    if (id === 'misteri_jurnal') {
+      close();
+      if (GAME.mysteries && GAME.mysteries.openJournal) GAME.mysteries.openJournal();
+      return;
+    }
+    if (id === 'misteri_clue') {
+      if (GAME.mysteries && GAME.mysteries.getClue) {
+        var clue = GAME.mysteries.getClue();
+        note('🕵️ Warga: ' + clue);
+        if (GAME.hud && GAME.hud.message) GAME.hud.message('🕵️ Petunjuk Misteri: ' + clue, 6.0);
+      } else {
+        note('🕵️ Warga: "Coba jelajahi malam hari di sekitar SUHAT, Kayutangan, dan Pulau Madura!"');
+      }
+      return;
+    }
+    if (id === 'gosip') {
+      if (GAME.streetlife && GAME.streetlife.triggerRumor) {
+        var msg = GAME.streetlife.triggerRumor();
+        note('🗣️ Warga: ' + msg);
+        if (GAME.hud && GAME.hud.message) GAME.hud.message('🗣️ Gosip Angkringan: ' + msg, 4.5);
+      } else {
+        note('🗣️ Warga: "Malam ini Kayutangan rame banget, hati-hati di jalan!"');
+      }
+      return;
+    }
+    if (id === 'kopi_tubruk') {
+      P.health = Math.min(100, P.health + 30);
+      if (GAME.drunk && GAME.drunk.sober) GAME.drunk.sober();
+      note('☕ Kopi Tubruk mantap! +30 HP & kepala kembali segar.');
+    } else if (id === 'nasi_kucing') {
+      P.health = Math.min(100, P.health + 45);
+      note('🍙 Nasi kucing + sate usus habis disantap (+45 HP).');
+    } else if (id === 'stjg') {
+      P.health = Math.min(100, P.health + 60);
+      P.armor = Math.min(100, P.armor + 25);
+      if (GAME.drunk && GAME.drunk.sober) GAME.drunk.sober();
+      note('🥛 STJG panas bikin badan fit! +60 HP, +25 Armor & bebas mabuk.');
+    } else if (id === 'mie_nyemek') {
+      P.health = 100;
+      note('🍜 Mie Nyemek pedas! HP penuh kembali.');
+    }
+  }
+
+  // ---------- Outlet HAP Pizza Sitirejo ----------
+  function pizzaOutletItems() {
+    return [
+      { id: 'slice', name: '🍕 HAP SLICE MOZZARELLA', price: 25, ds: 'Potongan pizza hangat dari oven kayu bakar: +35 HP.' },
+      { id: 'pan_pizza', name: '🍕 HAP SUPREME FAMILY BOX', price: 75, ds: 'Porsi besar keju melimpah: Full HP + 40 Armor.' },
+      { id: 'sultan_pizza', name: '👑 PIZZA SULTAN SITIREJO', price: 160, ds: 'Racikan rahasia Johan: Full HP + Full Armor.' },
+      { id: 'empire', name: '📊 DASHBOARD HAP PIZZA EMPIRE', price: 0, noPrice: true, verb: 'BUKA', ds: 'Kelola cabang, upgrade oven, dan ambil setoran brankas.' }
+    ];
+  }
+  function buyPizzaOutlet(id) {
+    var P = GAME.player;
+    if (id === 'empire') {
+      close();
+      if (GAME.pizzaEmpire && GAME.pizzaEmpire.openDashboard) GAME.pizzaEmpire.openDashboard();
+      return;
+    }
+    if (id === 'slice') { P.health = Math.min(100, P.health + 35); note('🍕 HAP Slice hangat! +35 HP.'); }
+    else if (id === 'pan_pizza') { P.health = 100; P.armor = Math.max(P.armor, 40); note('🍕 HAP Supreme mantap! Full HP + 40 Armor.'); }
+    else if (id === 'sultan_pizza') { P.health = 100; P.armor = 100; note('👑 Pizza Sultan Sitirejo! Full HP + Full Armor.'); }
+  }
+
+  // ---------- Malang Retro Arcade ----------
+  function arcadeMenuItems() {
+    var hi = 0;
+    try { hi = Number(localStorage.getItem('hap_arcade_hi') || 0); } catch (e) {}
+    return [
+      { id: 'karate', name: '🥋 KARATE SHOWDOWN (1P / 2P STIK PS)', price: 25, verb: 'MAIN', ds: 'Game fighting retro lengkap! Menang ronde +Rp 150K, Juara Turnamen +Rp 500K!' },
+      { id: 'invader', name: '🕹️ PIZZA INVADER (Hi: ' + hi + ')', price: 20, verb: 'MAIN', ds: 'Tembak alien pizza klasik — hadiah s/d Rp 140K!' },
+      { id: 'drift', name: '🏎️ NEON DRIFT TURBO', price: 35, verb: 'MAIN', ds: 'Balap refleks neon Malang — hadiah s/d Rp 180K!' },
+      { id: 'jackpot', name: '🏆 NEON JACKPOT CABINET', price: 50, verb: 'PUTAR', ds: 'Peluang menang jackpot besar Rp 250K!' }
+    ];
+  }
+  function buyArcadeMenu(id) {
+    if (id === 'karate' || id === 'invader' || id === 'drift' || id === 'jackpot') {
+      close();
+      if (GAME.arcade && GAME.arcade.open) GAME.arcade.open(id);
+      return;
+    }
+    if (id === 'invader_legacy') {
+      var score = 150 + Math.floor(Math.random() * 950);
+      var hi = 0;
+      try { hi = Number(localStorage.getItem('hap_arcade_hi') || 0); } catch (e) {}
+      var rec = score > hi;
+      if (rec) { try { localStorage.setItem('hap_arcade_hi', String(score)); } catch (e) {} }
+      var prize = score >= 850 ? 140 : score >= 600 ? 60 : score >= 400 ? 25 : 0;
+      if (prize > 0) GAME.addCash(prize);
+      note('🕹️ PIZZA INVADER Skor ' + score + (rec ? ' [REKOR BARU!]' : '') + (prize > 0 ? ' — MENANG ' + GAME.fmtRp(prize) + '!' : ' — coba lagi!'));
+    } else if (id === 'drift') {
+      var rank = 1 + Math.floor(Math.random() * 4);
+      var dp = rank === 1 ? 180 : rank === 2 ? 75 : 0;
+      if (dp > 0) GAME.addCash(dp);
+      note('🏎️ NEON DRIFT Finis P' + rank + (dp > 0 ? ' — Hadiah ' + GAME.fmtRp(dp) + '!' : ' — belum dapat podium!'));
+    } else if (id === 'jackpot') {
+      if (Math.random() < 0.36) {
+        GAME.addCash(250);
+        if (GAME.audio && GAME.audio.sting) GAME.audio.sting('win');
+        note('🏆 JACKPOT NEON!! Kamu menang Rp 250K!');
+      } else {
+        note('🏆 Hampir kena jackpot! Coba putar lagi.');
+      }
+    }
+  }
+
+  // ---------- Gubuk Es Kelapa Muda Pantai (popup menu like The Gull Bar) ----------
+  function beachShackItems() {
+    return [
+      { id: 'kelapa_muda', name: '🥥 ES KELAPA MUDA ASLI', price: 15, ds: 'Segar langsung dari batok: +35 HP & hilangkan mabuk/mual!' },
+      { id: 'kelapa_jeruk', name: '🍊 ES KELAPA JERUK SEGAR', price: 25, ds: 'Vitamin ekstra di tepi pantai: +55 HP & hilangkan mabuk!' },
+      { id: 'jagung_bakar', name: '🌽 JAGUNG BAKAR PEDAS MANIS', price: 20, ds: 'Hangat dibakar arang tepi pantai: +40 HP.' },
+      { id: 'ikan_bakar', name: '🐟 IKAN BAKAR LEMAHDUWUR', price: 65, ds: 'Santapan laut spesial: Full HP + 35 Armor.' },
+      { id: 'jetski_rent', name: '🚤 SEWA JETSKI PANTAI (WAVE RIDER)', price: 100, verb: 'SEWA', ds: 'Langsung spawn Jetski di bibir pantai siap meluncur ke laut!' }
+    ];
+  }
+  function buyBeachShack(id) {
+    var P = GAME.player;
+    if (id === 'kelapa_muda') {
+      P.health = Math.min(100, P.health + 35);
+      if (GAME.drunk && GAME.drunk.sober) GAME.drunk.sober();
+      note('🥥 Es Kelapa Muda segar! +35 HP & kepala kembali jernih.');
+    } else if (id === 'kelapa_jeruk') {
+      P.health = Math.min(100, P.health + 55);
+      if (GAME.drunk && GAME.drunk.sober) GAME.drunk.sober();
+      note('🍊 Es Kelapa Jeruk mantap! +55 HP & bebas mabuk.');
+    } else if (id === 'jagung_bakar') {
+      P.health = Math.min(100, P.health + 40);
+      note('🌽 Jagung bakar pedas manis habis disantap (+40 HP).');
+    } else if (id === 'ikan_bakar') {
+      P.health = 100;
+      P.armor = Math.min(100, P.armor + 35);
+      note('🐟 Ikan Bakar Lemahduwur mantap! Full HP + 35 Armor.');
+    } else if (id === 'jetski_rent') {
+      close();
+      if (GAME.vehicles && GAME.vehicles.spawnCar) {
+        var js = GAME.vehicles.spawnCar('jetski', 415, 128, Math.PI / 2);
+        if (js) js.keep = true;
+      }
+      if (GAME.hud && GAME.hud.message) GAME.hud.message('🚤 Jetski Wave Rider sudah siap di bibir air pantai di depanmu!', 4.0);
+    }
   }
 
   // Bengkel Oprek Gelap / Chop Shop
@@ -634,6 +870,16 @@ GAME.shops = (function () {
     GAME.combat.refreshWeaponHud();
   }
   function buyDress(id, fromWardrobe) {
+    if (id.indexOf('ost_') === 0) {
+      var tid = id.slice(4);
+      var owned = ownedOstList();
+      var tr = OST_TRACKS.filter(function (x) { return x.id === tid; })[0];
+      if (owned.indexOf(tid) < 0) owned.push(tid);
+      GAME.save();
+      note('💿 EASTER EGG TERBUKA! ' + (tr ? tr.title : tid) + ' kini aktif di radio VICE VI OST FM!');
+      if (GAME.hud && GAME.hud.message) GAME.hud.message('💿 Radio baru terbuka: VICE VI OST FM! Ganti stasiun di kendaraan ( , / . atau D-pad ← → ).', 4.5);
+      return;
+    }
     var o = outfit(), c = closet();
     if (id.indexOf('head_') === 0) {
       var piece = id.slice(5);
@@ -1902,6 +2148,11 @@ GAME.shops = (function () {
       case 'bribe': return bribeItems();
       case 'casino': return casinoItems();
       case 'bar': return barItems();
+      case 'clubbar': return clubBarItems();
+      case 'warkop_menu': return warkopItems();
+      case 'pizza_menu': return pizzaOutletItems();
+      case 'arcade_menu': return arcadeMenuItems();
+      case 'beach_shack': return beachShackItems();
       case 'wardrobe': return wardrobeItems();
       case 'chopshop': return chopshopItems();
       case 'fightclub': return fightclubItems();
@@ -1936,7 +2187,7 @@ GAME.shops = (function () {
           : openShop.kind === 'safehouse' && owns(openShop.sh.id)
             ? 'Your place — Enter to sleep it off, nothing to buy here  ·  Esc leave'
             : 'Click or W/S to select  ·  BUY (or Enter) asks before it charges  ·  Esc leave';
-    el.cash.textContent = '$' + P.cash.toLocaleString();
+    el.cash.textContent = GAME.fmtRp ? GAME.fmtRp(P.cash) : ('Rp ' + P.cash + 'K');
     el.items.innerHTML = '';
     sel = Math.max(0, Math.min(sel, list.length - 1));
     list.forEach(function (it, i) {
@@ -1954,8 +2205,8 @@ GAME.shops = (function () {
       // never print FREE or a BUY chip on them — that read as a purchase
       var priceCell = it.owned ? (it.ownedLabel || 'YOURS')
         : it.noPrice ? (armed ? (it.chip || 'GO') : (it.idle || ''))
-          : armed ? (it.verb || 'BUY') + ' · ' + (it.price > 0 ? '$' + it.price.toLocaleString() : 'FREE')
-            : it.price > 0 ? '$' + it.price.toLocaleString() : 'FREE';
+          : armed ? (it.verb || 'BELI') + ' · ' + (it.price > 0 ? GAME.fmtRp(it.price) : 'GRATIS')
+            : it.price > 0 ? GAME.fmtRp(it.price) : 'GRATIS';
       row.innerHTML = '<div><div class="nm">' + sw + it.name + '</div>' + (it.ds ? '<div class="ds">' + it.ds + '</div>' : '') + '</div>' +
         '<div class="pr' + (armed ? ' buychip' : '') + '">' + priceCell + '</div>';
       // the row only ever selects and previews. Money moves through the BUY
@@ -2198,10 +2449,10 @@ GAME.shops = (function () {
     // "buy this? Free" — the exact wording the condo bug shipped. Act directly.
     if (it.noPrice) { buy(it.id); return; }
     var P = GAME.player;
-    if (P.cash < it.price) { note('You’re $' + (it.price - P.cash).toLocaleString() + ' short.'); GAME.audio.crash(0.12); GAME.haptics.deny(); return; }
+    if (P.cash < it.price) { note('Uang kurang ' + GAME.fmtRp(it.price - P.cash) + '.'); GAME.audio.crash(0.12); GAME.haptics.deny(); return; }
     pendingBuy = it.id;
     $('shop-confirm-name').textContent = it.name;
-    $('shop-confirm-price').textContent = it.price > 0 ? (it.verb ? 'Stake: $' : 'Price: $') + it.price.toLocaleString() : 'Free';
+    $('shop-confirm-price').textContent = it.price > 0 ? (it.verb ? 'Taruhan: ' : 'Harga: ') + GAME.fmtRp(it.price) : 'Gratis';
     $('shop-confirm').style.display = 'flex';
   }
   function cancelConfirm() {
@@ -2222,7 +2473,7 @@ GAME.shops = (function () {
     for (var i = 0; i < list.length; i++) if (list[i].id === id) { it = list[i]; break; }
     if (!it || it.owned || it.off) { render(); return false; }
     var P = GAME.player;
-    if (P.cash < it.price) { note('You’re $' + (it.price - P.cash).toLocaleString() + ' short.'); GAME.audio.crash(0.12); GAME.haptics.deny(); return false; }
+    if (P.cash < it.price) { note('Uang kurang ' + GAME.fmtRp(it.price - P.cash) + '.'); GAME.audio.crash(0.12); GAME.haptics.deny(); return false; }
     GAME.addCash(-it.price);
     // the place itself, or what is in its till (business.js)
     if (id.indexOf('biz_') === 0) {
@@ -2253,6 +2504,11 @@ GAME.shops = (function () {
         spinWheel(it.price);
         break;
       case 'bar': buyBar(id); break;
+      case 'clubbar': buyClubBar(id); break;
+      case 'warkop_menu': buyWarkop(id); break;
+      case 'pizza_menu': buyPizzaOutlet(id); break;
+      case 'arcade_menu': buyArcadeMenu(id); break;
+      case 'beach_shack': buyBeachShack(id); break;
       case 'wardrobe': buyDress(id, true); break;
       case 'chopshop': buyChopshop(id); break;
       case 'fightclub': buyFightclub(id); break;

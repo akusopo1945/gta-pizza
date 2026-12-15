@@ -382,12 +382,13 @@ GAME.derby = (function () {
     if (!f) return rows;
     // the stake first, one row that steps through the three: on a phone the
     // bottom of a list of six horses is a long way down
-    rows.push({ id: 'stake', name: 'YOUR STAKE · $' + stake.toLocaleString(), price: 0, noPrice: true, chip: 'CHANGE', idle: 'CHANGE',
-      ds: STAKES.map(function (s) { return s === stake ? '[$' + s.toLocaleString() + ']' : '$' + s.toLocaleString(); }).join('  ·  ') });
+    var fm = function (n) { return GAME.fmtRp ? GAME.fmtRp(n) : ('Rp ' + n + 'K'); };
+    rows.push({ id: 'stake', name: 'TARUHANMU · ' + fm(stake), price: 0, noPrice: true, chip: 'UBAH', idle: 'UBAH',
+      ds: STAKES.map(function (s) { return s === stake ? '[' + fm(s) + ']' : fm(s); }).join('  ·  ') });
     f.runners.forEach(function (h) {
-      var row = { id: 'horse' + h.n, name: h.n + ' · ' + h.name + ' · ' + oddsText(h.odds), price: stake, sw: CLOTH_HEX[h.n - 1], verb: 'BET',
-        ds: 'Wins you $' + (stake * (h.odds + 1)).toLocaleString() + ' back on a $' + stake.toLocaleString() + ' stake.' };
-      if (mine) { row.off = true; row.ds = mine.n === h.n ? 'Your $' + mine.stake.toLocaleString() + ' is on this one.' : 'One bet a race — yours is on.'; }
+      var row = { id: 'horse' + h.n, name: h.n + ' · ' + h.name + ' · ' + oddsText(h.odds), price: stake, sw: CLOTH_HEX[h.n - 1], verb: 'PASANG',
+        ds: 'Menang dapat ' + fm(stake * (h.odds + 1)) + ' dari taruhan ' + fm(stake) + '.' };
+      if (mine) { row.off = true; row.ds = mine.n === h.n ? 'Taruhanmu ' + fm(mine.stake) + ' terpasang di kuda ini.' : 'Satu taruhan per balapan — taruhanmu sudah terpasang.'; }
       rows.push(row);
     });
     return rows;

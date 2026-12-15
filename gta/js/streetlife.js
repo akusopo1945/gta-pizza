@@ -499,8 +499,238 @@ GAME.streetlife = (function () {
     if (racer.t > 70) { say('Balapan jalanan berakhir.', 2); dropRacer(); }
   }
 
+  // ---------- 5 GTA VI-Style Spontaneous Street Events ----------
+  function makePropGroup(x, z) {
+    var g = new THREE.Group();
+    var gy = (GAME.city && GAME.city.walkY) ? GAME.city.walkY(x, z) : 0.18;
+    g.position.set(x, gy, z);
+    if (GAME.scene) GAME.scene.add(g);
+    return g;
+  }
+  function addBoxProp(g, x, y, z, w, h, d, col, basic) {
+    var m = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      basic ? new THREE.MeshBasicMaterial({ color: col }) : new THREE.MeshLambertMaterial({ color: col })
+    );
+    m.position.set(x, y, z);
+    g.add(m);
+    return m;
+  }
+  function cleanupEvGroup() {
+    if (ev && ev.group && ev.group.parent) {
+      ev.group.parent.remove(ev.group);
+    }
+  }
+  function pickStreetSpot(r0, r1) {
+    var pt = roadSpot(r0, r1);
+    if (!pt) return null;
+    var side = Math.random() < 0.5 ? 1 : -1;
+    var sx = pt.x + side * 7.5, sz = pt.z;
+    if (GAME.city && GAME.city.isInWater && GAME.city.isInWater(sx, sz)) { sx = pt.x; sz = pt.z; }
+    return { x: sx, z: sz, rx: pt.x, rz: pt.z };
+  }
+
+  // 1. Street Brawl Spontan
+  function startBrawl() {
+    var sp = pickStreetSpot(55, 95);
+    if (!sp) return false;
+    var g = makePropGroup(sp.x, sp.z);
+    var p1 = GAME.peds.buildPedMesh({ look: { shirt: 0xef4444, pants: 0x1e2030, skin: 0xc89878 } });
+    var p2 = GAME.peds.buildPedMesh({ look: { shirt: 0x3b82f6, pants: 0x22222c, skin: 0xb88664 } });
+    p1.position.set(-0.7, 0, 0); p1.rotation.y = Math.PI / 2;
+    p2.position.set(0.7, 0, 0); p2.rotation.y = -Math.PI / 2;
+    g.add(p1); g.add(p2);
+    var loot = addBoxProp(g, 0, 0.16, 0.9, 0.45, 0.2, 0.3, 0x4ade80, true);
+    ev = { kind: 'brawl', t: 0, x: sp.x, z: sp.z, group: g, p1: p1, p2: p2, loot: loot, near: false };
+    return true;
+  }
+  function stepBrawl(dt) {
+    var tt = GAME.time;
+    if (ev.p1 && ev.p2) {
+      ev.p1.userData.joints.armR.rotation.x = -1.2 + Math.sin(tt * 14) * 0.8;
+      ev.p2.userData.joints.armL.rotation.x = -1.2 - Math.sin(tt * 14) * 0.8;
+      ev.p1.position.x = -0.65 + Math.sin(tt * 7) * 0.12;
+      ev.p2.position.x = 0.65 - Math.sin(tt * 7) * 0.12;
+    }
+    if (ev.loot) ev.loot.rotation.y += dt * 3;
+    var p = P(), d = Math.hypot(p.pos.x - ev.x, p.pos.z - ev.z);
+    if (!ev.near && d < 36) { ev.near = true; say('⚡ Ada keributan jalanan di dekat sini — dekati untuk melerai & ambil uang jatuh!', 3.6); }
+    if (d < 5.5) {
+      var amt = 160 + Math.floor(Math.random() * 90);
+      pay(amt, '👊 Keributan dibubarkan! Kamu mengamankan uang jatuh Rp ' + amt + '.');
+      end();
+      return;
+    }
+    if (ev.t > 55 || d > 190) end();
+  }
+
+  // 2. Viral Street Performer (Kayutangan)
+  function startPerformer() {
+    var sp = pickStreetSpot(50, 90);
+    if (!sp) return false;
+    var g = makePropGroup(sp.x, sp.z);
+    var dancer = GAME.peds.buildPedMesh({ look: { shirt: 0xff4fa8, pants: 0x161626, skin: 0xc89878 } });
+    g.add(dancer);
+    var fan1 = GAME.peds.buildPedMesh({ look: { shirt: 0x38e8ff, pants: 0x222230, skin: 0xd8a888 } });
+    fan1.position.set(-1.8, 0, 1.3); fan1.rotation.y = 0.8;
+    var fan2 = GAME.peds.buildPedMesh({ look: { shirt: 0xffd166, pants: 0x262432, skin: 0xb88664 } });
+    fan2.position.set(1.8, 0, 1.2); fan2.rotation.y = -0.8;
+    g.add(fan1); g.add(fan2);
+    addBoxProp(g, 0, 0.25, -1.2, 0.9, 0.45, 0.35, 0x1c1c28, false);
+    var ringM = new THREE.Mesh(
+      new THREE.RingGeometry(1.4, 1.7, 24),
+      new THREE.MeshBasicMaterial({ color: 0xff4fa8, side: THREE.DoubleSide, transparent: true, opacity: 0.65 })
+    );
+    ringM.rotation.x = -Math.PI / 2; ringM.position.y = 0.05;
+    g.add(ringM);
+    ev = { kind: 'performer', t: 0, x: sp.x, z: sp.z, group: g, dancer: dancer, watchT: 0, near: false };
+    return true;
+  }
+  function stepPerformer(dt) {
+    var tt = GAME.time;
+    if (ev.dancer) {
+      ev.dancer.rotation.y = tt * 2.2;
+      ev.dancer.position.y = Math.abs(Math.sin(tt * 6)) * 0.25;
+      ev.dancer.userData.joints.armL.rotation.x = -2.2 + Math.sin(tt * 8) * 0.4;
+      ev.dancer.userData.joints.armR.rotation.x = -2.2 - Math.sin(tt * 8) * 0.4;
+    }
+    var p = P(), d = Math.hypot(p.pos.x - ev.x, p.pos.z - ev.z);
+    if (!ev.near && d < 36) { ev.near = true; say('🎶 Street Performer viral tampil di trotoar! Dekati untuk menonton & dapat bonus hype.', 3.6); }
+    if (d < 7.5) {
+      ev.watchT += dt;
+      if (ev.watchT >= 1.8) {
+        p.hp = Math.min(p.maxHp, p.hp + 20);
+        pay(120, '📱 Momen viral Kayutangan! Penonton bersorak (+20 HP & Rp 120).');
+        end();
+        return;
+      }
+    }
+    if (ev.t > 55 || d > 190) end();
+  }
+
+  // 3. Fallen Rival Courier
+  function startCourier() {
+    var sp = pickStreetSpot(60, 100);
+    if (!sp) return false;
+    var g = makePropGroup(sp.x, sp.z);
+    // Overturned red/yellow rival scooter + scattered pizza boxes
+    var bike = addBoxProp(g, 0, 0.32, 0, 1.5, 0.45, 0.55, 0xe63946, false);
+    bike.rotation.z = 1.25;
+    addBoxProp(g, 1.1, 0.1, 0.5, 0.55, 0.14, 0.55, 0xffd166, true);
+    addBoxProp(g, 1.4, 0.1, -0.4, 0.55, 0.14, 0.55, 0xffffff, true);
+    var ped = GAME.peds.buildPedMesh({ look: { shirt: 0xe63946, pants: 0x22222a, skin: 0xc89878 } });
+    ped.position.set(-1.3, 0, 0.5); ped.rotation.y = 1.1;
+    g.add(ped);
+    ev = { kind: 'courier', t: 0, x: sp.x, z: sp.z, group: g, near: false };
+    return true;
+  }
+  function stepCourier() {
+    var p = P(), d = Math.hypot(p.pos.x - ev.x, p.pos.z - ev.z);
+    if (!ev.near && d < 38) { ev.near = true; say('🍕 Kurir kompetitor terjatuh di pinggir jalan! Dekati jalan kaki untuk menolong, atau sambar pakai kendaraan.', 4.0); }
+    if (d < 5.5) {
+      if (p.inCar) {
+        pay(240, '🍕 Kotak pizza liar diamankan dari jalan! +Rp 240.');
+        if (GAME.police && GAME.police.addHeat) GAME.police.addHeat(10);
+      } else {
+        pay(180, '🤝 Kamu menolong kurir yang jatuh! Dapat ucapan terima kasih & tip Rp 180.');
+      }
+      end();
+      return;
+    }
+    if (ev.t > 55 || d > 200) end();
+  }
+
+  // 4. Police Roadblock (Razia Mendadak)
+  function startRoadblock() {
+    var sp = pickStreetSpot(75, 115);
+    if (!sp) return false;
+    var g = makePropGroup(sp.rx, sp.rz);
+    var cones = [];
+    for (var c = -2; c <= 2; c++) {
+      addBoxProp(g, c * 1.8, 0.35, 0, 0.42, 0.7, 0.42, 0xff6b00, true);
+    }
+    var strobeL = addBoxProp(g, -3.4, 1.0, 0, 0.5, 0.3, 0.3, 0xff2a2a, true);
+    var strobeR = addBoxProp(g, 3.4, 1.0, 0, 0.5, 0.3, 0.3, 0x3b82f6, true);
+    var cop = GAME.peds.buildPedMesh({ cop: true });
+    cop.position.set(4.4, 0, 0); cop.rotation.y = -Math.PI / 2;
+    g.add(cop);
+    ev = { kind: 'roadblock', t: 0, x: sp.rx, z: sp.rz, group: g, strobeL: strobeL, strobeR: strobeR, near: false };
+    return true;
+  }
+  function stepRoadblock() {
+    var ph = (GAME.time * 8 | 0) % 2;
+    if (ev.strobeL) ev.strobeL.visible = ph === 0;
+    if (ev.strobeR) ev.strobeR.visible = ph === 1;
+    var p = P(), d = Math.hypot(p.pos.x - ev.x, p.pos.z - ev.z);
+    if (!ev.near && d < 45) { ev.near = true; say('🚓 RAZIA POLISI di depan! Lewat pelan jika bersih, atau tancap gas jika buron.', 3.8); }
+    if (d < 8.5) {
+      var spd = (p.inCar && p.car) ? Math.hypot(p.car.vx || 0, p.car.vz || 0) : 0;
+      if ((GAME.police && GAME.police.wanted > 0) || spd > 22) {
+        say('🚨 Menerobos razia polisi! Patroli mengejar!', 3.2);
+        if (GAME.police && GAME.police.addHeat) GAME.police.addHeat(18);
+      } else {
+        pay(60, '👮 Razia Polisi: Surat-surat lengkap, warga teladan (+Rp 60).');
+      }
+      end();
+      return;
+    }
+    if (ev.t > 55 || d > 220) end();
+  }
+
+  // 5. Mysterious Loot Drop (Crate + Neon Beacon)
+  function startDrop() {
+    var sp = pickStreetSpot(80, 130);
+    if (!sp) return false;
+    var g = makePropGroup(sp.x, sp.z);
+    var crate = addBoxProp(g, 0, 0.5, 0, 1.1, 1.0, 1.1, 0xf5a623, false);
+    addBoxProp(g, 0, 0.5, 0, 1.16, 0.16, 1.16, 0x38e8ff, true);
+    var beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.45, 28, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    beam.position.y = 14;
+    g.add(beam);
+    ev = { kind: 'drop', t: 0, x: sp.x, z: sp.z, group: g, crate: crate, beam: beam, near: false };
+    say('📦 DROP PAKET MISTERIUS terdeteksi di radar! Ambil sebelum menghilang.', 4.0);
+    return true;
+  }
+  function stepDrop(dt) {
+    if (ev.crate) ev.crate.rotation.y += dt * 1.5;
+    if (ev.beam) ev.beam.material.opacity = 0.2 + 0.18 * Math.sin(GAME.time * 5);
+    var p = P(), d = Math.hypot(p.pos.x - ev.x, p.pos.z - ev.z);
+    if (d < 4.5) {
+      var amt = 450 + Math.floor(Math.random() * 350);
+      p.hp = Math.min(p.maxHp, p.hp + 40);
+      pay(amt, '📦 Paket Misterius dibuka! Dapat Rp ' + amt + ' + 40 HP!');
+      end();
+      return;
+    }
+    if (ev.t > 65 || d > 260) {
+      say('📦 Paket Misterius telah diamankan pihak lain.', 2.6);
+      end();
+    }
+  }
+
+  function triggerRumor() {
+    if (ev) end();
+    var pool = [
+      [startDrop, 'Katanya ada Paket Misterius jatuh di pinggir jalan — cek titik cyan berkedip di radar!'],
+      [startBrawl, 'Barusan ada ribut-ribut geng di trotoar dekat sini, kabarnya ada uang jatuh!'],
+      [startPerformer, 'Ada Street Performer viral lagi tampil di jalanan, rame banget penontonnya!'],
+      [startCourier, 'Kurir pizza saingan barusan jatuh dari motornya, kotak pizzanya berceceran!'],
+      [startRoadblock, 'Hati-hati bro, polisi baru pasang razia mendadak di ruas jalan depan!']
+    ];
+    var pick = pool[Math.floor(Math.random() * pool.length)];
+    if (pick[0]()) return pick[1];
+    return 'Jalanan Kayutangan malam ini lumayan ramai, tetap waspada!';
+  }
+
   // ---------- the running order ----------
-  var KINDS = [['chase', 3, startChase], ['robbery', 3, startRobbery], ['van', 2, startVan]];
+  var KINDS = [
+    ['chase', 2, startChase], ['robbery', 2, startRobbery], ['van', 2, startVan],
+    ['brawl', 3, startBrawl], ['performer', 3, startPerformer],
+    ['courier', 3, startCourier], ['roadblock', 2, startRoadblock], ['drop', 2, startDrop]
+  ];
   function roll() {
     var total = 0, i;
     for (i = 0; i < KINDS.length; i++) total += KINDS[i][1];
@@ -536,6 +766,7 @@ GAME.streetlife = (function () {
       var perp = ev.perp;
       if (perp && !perp.gone && perp.ai) { perp.ai.toward = null; perp.ai.desired = 12; }
     }
+    cleanupEvGroup();
     ev = null;
     nextT = EVERY[GAME.chaos.level] * U.randRange(Math.random, 0.7, 1.3);
   }
@@ -551,6 +782,11 @@ GAME.streetlife = (function () {
       }
       else if (ev.kind === 'robbery') stepRobbery();
       else if (ev.kind === 'van') stepVan();
+      else if (ev.kind === 'brawl') stepBrawl(dt);
+      else if (ev.kind === 'performer') stepPerformer(dt);
+      else if (ev.kind === 'courier') stepCourier();
+      else if (ev.kind === 'roadblock') stepRoadblock();
+      else if (ev.kind === 'drop') stepDrop(dt);
       // the cruiser's bar, while its siren is going (police.js leaves a car
       // with its siren on to whoever switched it on)
       if (ev && (ev.kind === 'chase' || ev.kind === 'chaseDone') && ev.cop && !ev.cop.gone && !ev.cop.dead) {
@@ -583,6 +819,11 @@ GAME.streetlife = (function () {
       // taken: where it goes
       if (ev.taken) { var L = lockup(); put(L.x, L.z, '#ffd040', 4, true); }
     }
+    if (ev && ev.kind === 'brawl') put(ev.x, ev.z, '#ff5555', 4, true);
+    if (ev && ev.kind === 'performer') put(ev.x, ev.z, '#ff4fa8', 4, true);
+    if (ev && ev.kind === 'courier') put(ev.x, ev.z, '#ffaa2b', 4, true);
+    if (ev && ev.kind === 'roadblock') put(ev.x, ev.z, '#5aa0ff', 4, true);
+    if (ev && ev.kind === 'drop') put(ev.x, ev.z, '#38e8ff', 4.5, true);
     if (racer && racer.marker) put(racer.fin[0], racer.fin[1], '#ffe14f', 4.5);
     blipBuf.length = n;
     return blipBuf;
@@ -590,6 +831,7 @@ GAME.streetlife = (function () {
 
   return {
     update: update,
+    triggerRumor: triggerRumor,
     blips: blips,
     // the cruiser going by with its siren on, if there is one (police.js and
     // the traffic that pulls over for it)

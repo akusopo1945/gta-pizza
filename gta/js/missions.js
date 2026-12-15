@@ -131,7 +131,7 @@ GAME.stunts = (function () {
           accent: '#9ccf5a',
           stats: [
             { label: 'Costa Rosa', value: count() + ' / ' + mainTotal() },
-            { label: 'Isla Verde', value: n + ' / ' + all },
+            { label: 'Isla Madura', value: n + ' / ' + all },
             { label: 'Terbuka', value: 'TANK MASTODON' },
             { label: 'Parkir', value: 'DI BANDARA' }
           ]
@@ -2473,7 +2473,8 @@ GAME.missions = (function () {
       // the job up makes the worst of it go away; two stars is still yours.
       var cooled = d.type === 'rampage' && GAME.police.wanted > RAMPAGE_HEAT_LEFT;
       if (cooled) GAME.police.setWanted(RAMPAGE_HEAT_LEFT);
-      GAME.hud.message(head + reward + (isBest ? '  ·  REKOR TERBAIK!' : '') +
+      var rwTxt = GAME.fmtRp ? GAME.fmtRp(reward) : ('Rp ' + reward + 'K');
+      GAME.hud.message(head.replace('+Rp ', '+') + rwTxt + (isBest ? '  ·  REKOR TERBAIK!' : '') +
         (cooled ? '  ·  koneksimu meredakan buronan jadi 2 bintang' : ''), 4.5);
       // what it counts toward, while the channel is still shut — said only on
       // the title and pause screens before, never in play
@@ -2483,7 +2484,7 @@ GAME.missions = (function () {
       }
       GAME.track('mission-completed-' + d.type);
       // a finished run is worth showing off — the card carries the numbers
-      var cardStats = [{ label: 'Hadiah', value: 'Rp ' + reward }];
+      var cardStats = [{ label: 'Hadiah', value: GAME.fmtRp ? GAME.fmtRp(reward) : ('Rp ' + reward + 'K') }];
       if (d.type === 'race') {
         cardStats.unshift({ label: 'Posisi', value: 'Juara 1 / ' + (active.field || 1 + active.racers.length) });
         cardStats.push({ label: 'Waktu', value: value.toFixed(1) + ' dtk' });
@@ -2505,7 +2506,8 @@ GAME.missions = (function () {
         var nextMain = DEFS.filter(function (nextD) { return nextD.isMain && nextD.prereq === d.id; })[0];
         if (nextMain) {
           setTimeout(function () {
-            lola('Misi berikutnya telah aktif di radar: ' + nextMain.name + '!', 5.5);
+            var nrw = GAME.fmtRp ? GAME.fmtRp(nextMain.reward || 0) : ('Rp ' + (nextMain.reward || 0) + 'K');
+            lola('⭐ Misi Utama Babak ' + (nextMain.act || 1) + ' aktif di radar: ' + nextMain.name + ' (Hadiah ' + nrw + ')!', 6.0);
           }, 4200);
         }
       }
@@ -3284,6 +3286,25 @@ GAME.missions = (function () {
     DEFS: DEFS,
     defAvailable: defAvailable,
     isDone: isDone,
+    nextMain: nextMain,
+    storyProgress: function () {
+      var mains = DEFS.filter(function (d) { return d.isMain; });
+      var done = mains.filter(function (d) { return isDone(d); }).length;
+      var cur = nextMain();
+      var blocked = null;
+      if (!cur) {
+        for (var i = 0; i < mains.length; i++) {
+          if (!isDone(mains[i])) { blocked = mains[i]; break; }
+        }
+      }
+      var actNames = { 1: 'Babak 1: Keringat & Adonan (Sitirejo)', 2: 'Babak 2: Perang Sindikat Malang', 3: 'Babak 3: Raja Selat & Madura' };
+      var activeAct = cur ? cur.act : (blocked ? blocked.act : 3);
+      return {
+        mains: mains, done: done, total: mains.length,
+        act: activeAct, actName: actNames[activeAct] || 'Cerita Utama',
+        next: cur, blocked: blocked
+      };
+    },
     checkCompletion: checkCompletion,
     get acts() { return actsOn; },
     set acts(v) { actsOn = !!v; },

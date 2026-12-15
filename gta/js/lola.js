@@ -78,9 +78,9 @@ GAME.lola = (function () {
   // which way, as the map has it: north is up the map (-z), east is right (+x)
   function way(x, z) {
     var f = F(), a = Math.atan2(x - f.x, -(z - f.z)) * 180 / Math.PI;
-    return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(((a + 360) % 360) / 45) % 8];
+    return ['utara', 'timur laut', 'timur', 'tenggara', 'selatan', 'barat daya', 'barat', 'barat laut'][Math.round(((a + 360) % 360) / 45) % 8];
   }
-  function there(x, z) { return far(x, z) + ' ' + way(x, z) + ' of you'; }
+  function there(x, z) { return far(x, z) + ' ke arah ' + way(x, z); }
   function islaOpen() { return !GAME.isla || GAME.isla.isOpen(); }
   function onIsla(x, z) { return !!(GAME.isla && GAME.isla.contains && GAME.isla.contains(x, z)); }
   function reachable(x, z) { return islaOpen() || !onIsla(x, z); }
@@ -99,7 +99,7 @@ GAME.lola = (function () {
     return { label: '📍 TANDAI DI PETA SAYA', fn: function () {
       if (GAME.nav) GAME.nav.setDest(x, z);
       close();
-      if (GAME.hud && GAME.hud.pager) GAME.hud.pager('LOLA', 'Marked: ' + what + '. Follow the line on your radar.');
+      if (GAME.hud && GAME.hud.pager) GAME.hud.pager('LOLA', 'Ditandai di peta: ' + what + '. Ikuti garis hijau di radarmu.');
     } };
   }
 
@@ -112,19 +112,78 @@ GAME.lola = (function () {
         '. Selesaikan misi ini — atau ' + (touch() || onPad() ? 'BATALKAN di layar jeda' : K('KeyX') + ' dua kali') + ' jika ingin membatalkan.' };
     }
     var bests = GAME.bests || {};
-    var left = M ? M.DEFS.filter(function (d) { return bests[d.id] === undefined && (!d.isla || islaOpen()); }) : [];
+    var fmt = function (v) { return GAME.fmtRp ? GAME.fmtRp(v) : ('Rp ' + v + 'K'); };
+    var kindMap = { race: 'balapan liar', courier: 'pengantaran HAP Pizza', takedown: 'penumpasan sindikat', rampage: 'rusuh senjata' };
+    // 1. Prioritize the exact sequential Main Story mission (M.nextMain())!
+    if (M && M.storyProgress) {
+      var sp = M.storyProgress();
+      if (sp.next && sp.next.start) {
+        var md = sp.next;
+        var mKind = kindMap[md.type] || 'misi utama';
+        var acts = [mark(md.start.x, md.start.z, '⭐ ' + md.name)];
+        acts.push({ label: '📜 LIHAT ALUR CERITA (' + sp.done + '/' + sp.total + ')', fn: function () { answer(storyTrack()); } });
+        return {
+          say: '⭐ MISI UTAMA AKTIF (' + sp.actName + ' · ' + (sp.done + 1) + '/' + sp.total + '): ' + md.name +
+            ' (' + mKind + ', hadiah ' + fmt(md.reward || 0) + ') berada ' + there(md.start.x, md.start.z) +
+            '. Ikuti lingkaran emas berdenyut di peta — misi berikutnya baru terbuka setelah ini tuntas!',
+          acts: acts
+        };
+      }
+      if (sp.blocked && sp.blocked.isla && !islaOpen()) {
+        var up = GAME.isla && GAME.isla.unlockProgress ? GAME.isla.unlockProgress() : { done: sp.done, need: 4 };
+        var leftSide = M.DEFS.filter(function (d) { return !d.isMain && bests[d.id] === undefined && M.defAvailable(d); });
+        var ns = nearest(leftSide, function (d) { return d.start; });
+        var sActs = ns ? [mark(ns.x, ns.z, ns.it.name)] : [];
+        return {
+          say: 'Misi utama berikutnya (' + sp.blocked.name + ') berada di Pulau Madura, tapi Jembatan Suramadu masih ditutup polisi (' +
+            up.done + '/' + up.need + ' misi). ' + (ns ? 'Selesaikan misi sampingan ' + ns.it.name + ' (' + there(ns.x, ns.z) + ') untuk mempercepat pembukaan jembatan!' : 'Taklukkan misi sampingan atau lompatan akrobatik dulu!'),
+          acts: sActs
+        };
+      }
+    }
+    // 2. All 11 Main Story missions complete -> recommend nearest AVAILABLE side mission
+    var left = M ? M.DEFS.filter(function (d) { return bests[d.id] === undefined && M.defAvailable && M.defAvailable(d); }) : [];
     var n = nearest(left, function (d) { return d.start; });
     if (n) {
-      var d = n.it, kind = { race: 'balapan', courier: 'pengantaran pesanan', takedown: 'penumpasan musuh', rampage: 'rusuh senjata' }[d.type] || 'misi';
-      var won = M.DEFS.filter(function (dd) { return bests[dd.id] !== undefined; }).length, more = Math.max(1, 4 - won);
-      var shut = !islaOpen() ? ' Menangkan ' + (more === 1 ? '1 misi lagi' : more + ' misi lagi') + ' agar jembatan ke Pulau Seberang dibuka.' : '';
-      return { say: d.name + ' — ' + kind + ', ' + there(n.x, n.z) + '. Itu misi terdekat di daftarku yang belum kamu selesaikan.' + shut,
-        acts: [mark(n.x, n.z, d.name)] };
+      var d = n.it, kind = kindMap[d.type] || 'misi sampingan';
+      return {
+        say: 'Seluruh 11 Misi Utama sudah tamat! Misi sampingan terdekat: ' + d.name + ' (' + kind + ', hadiah ' + fmt(d.reward || 0) + '), ' + there(n.x, n.z) + '.',
+        acts: [mark(n.x, n.z, d.name)]
+      };
     }
     var ST = GAME.stunts, T = GAME.tapes;
     if (ST && ST.found < ST.total) return { say: 'Semua misi di daftarku sudah selesai — hebat! Masih ada lompatan akrobatik yang belum kamu taklukkan (' + ST.found + ' dari ' + ST.total + '), dan radarmu akan berkilau jika dekat kotak pizza rahasia.' };
     return { say: 'Jujur? Kamu sudah menamatkan semuanya. Nikmati uangmu — kasino di dermaga siap menyambutmu.' };
   }
+  function storyTrack() {
+    var M = GAME.missions;
+    if (!M || !M.storyProgress) return { say: 'Data cerita belum siap.' };
+    var sp = M.storyProgress();
+    var fmt = function (v) { return GAME.fmtRp ? GAME.fmtRp(v) : ('Rp ' + v + 'K'); };
+    var list = sp.mains.map(function (d, idx) {
+      var done = M.isDone(d), isNext = sp.next && sp.next.id === d.id;
+      var ico = done ? '✅' : isNext ? '⭐' : '🔒';
+      var lbl = ico + ' [B' + d.act + '] ' + (idx + 1) + '. ' + d.name + ' (' + fmt(d.reward || 0) + ')';
+      return {
+        label: lbl,
+        fn: function () {
+          if (done) {
+            answer({ say: '✅ ' + d.name + ' sudah kamu selesaikan! Kamu tetap bisa mampir ke lingkarannya jika ingin main ulang.', acts: d.start ? [mark(d.start.x, d.start.z, d.name)] : [] });
+          } else if (isNext && d.start) {
+            answer({ say: '⭐ Ini misi utamamu sekarang: ' + d.name + ' (' + there(d.start.x, d.start.z) + '). Hadiah ' + fmt(d.reward || 0) + '.', acts: [mark(d.start.x, d.start.z, '⭐ ' + d.name)] });
+          } else {
+            var pre = M.DEFS.filter(function (x) { return x.id === d.prereq; })[0];
+            answer({ say: '🔒 ' + d.name + ' masih terkunci. Selesaikan dulu misi sebelumnya: ' + (pre ? pre.name : 'misi aktif sekarang') + '!' });
+          }
+        }
+      };
+    });
+    return {
+      say: 'Progres Cerita Utama: ' + sp.done + ' dari ' + sp.total + ' misi selesai (' + sp.actName + '). Pilih misi untuk lihat detail atau tandai GPS:',
+      list: list
+    };
+  }
+
   function theLaw() {
     var w = GAME.police.wanted, acts = [];
     if (w <= 0) return { say: 'Kamu bersih dari buronan polisi. Pertahankan — ingat, kalau mobil patroli berhenti di sampingmu, mereka bisa langsung memborgolmu keluar mobil.' };
@@ -157,15 +216,30 @@ GAME.lola = (function () {
     var B = GAME.business;
     if (B && B.count < B.total) lines.push('Atau beli aset bisnis pasif: pangkas rambut, toko busana, toko kelontong, bar di Lucky Gull, atau TAKSI VERDE di pulau seberang — uang kasir terisi tiap hari.');
     else if (B && B.count) lines.push('Bisnismu sedang menghasilkan uang kas — datangi dan ambil uang di kasir toko.');
-    lines.push('Dan ada kasino Lucky Gull jika kamu berani mengadu keberuntungan.');
+    lines.push('Kamu juga bisa dengar gosip warga di Warkop Kayutangan 24 Jam untuk memicu event jalanan berhadiah uang, main di Kasino Lucky Gull / Retro Arcade, atau koleksi Easter Egg Kaset OST GTA VI (Rp 5 Jt) di Toko Baju THREADS!');
     return { say: lines.join(' ') };
   }
   var PLACES = [
-    ['hardware', '🔫 SENJATA & AMUNISI', 'toko senjata'], ['dress', '👕 PAKAIAN & OUTFIT', 'toko pakaian'], ['barber', '💈 POTONG RAMBUT', 'barbershop'],
-    ['showroom', '🏎 KENDARAAN BARU', 'dealer mobil'], ['home', '🏠 SAFEHOUSE SAYA', 'safehouse'], ['casino', '🎰 KASINO LUCKY GULL', 'kasino'],
-    ['hospital', '➕ RUMAH SAKIT', 'rumah sakit'], ['bribe', '🚔 KANTOR POLISI (SOGOK)', 'kantor polisi']
+    ['outlet_sitirejo', '🍕 OUTLET HAP PIZZA SITIREJO', 'Outlet HAP Pizza Sitirejo'],
+    ['club_kayutangan', '🎶 KAYUTANGAN NIGHT CLUB', 'Kayutangan Night Club'],
+    ['warkop_kayutangan', '☕ ANGKRINGAN & WARKOP 24 JAM', 'Warkop Kayutangan 24 Jam'],
+    ['arcade_malang', '🕹️ MALANG RETRO ARCADE', 'Malang Retro Arcade'],
+    ['beach_shack', '🥥 PANTAI & GUBUK KELAPA MUDA', 'Gubuk Es Kelapa Muda Pantai'],
+    ['dress', '👕 TOKO BAJU & KASET OST (THREADS)', 'toko pakaian'],
+    ['hardware', '🔫 SENJATA & AMUNISI', 'toko senjata'],
+    ['barber', '💈 POTONG RAMBUT', 'barbershop'],
+    ['showroom', '🏎 KENDARAAN BARU', 'dealer mobil'],
+    ['home', '🏠 SAFEHOUSE SAYA', 'safehouse'],
+    ['casino', '🎰 KASINO LUCKY GULL', 'kasino'],
+    ['hospital', '➕ RUMAH SAKIT', 'rumah sakit'],
+    ['bribe', '🚔 KANTOR POLISI (SOGOK)', 'kantor polisi']
   ];
   function placeOf(kind) {
+    if (kind === 'outlet_sitirejo') return { it: { name: 'OUTLET HAP PIZZA SITIREJO' }, x: 339.5, z: 68 };
+    if (kind === 'club_kayutangan') return { it: { name: 'KAYUTANGAN NIGHT CLUB' }, x: -124, z: -36.2 };
+    if (kind === 'warkop_kayutangan') return { it: { name: 'WARKOP KAYUTANGAN 24 JAM' }, x: -24, z: -35.2 };
+    if (kind === 'arcade_malang') return { it: { name: 'MALANG RETRO ARCADE' }, x: 24, z: 33.2 };
+    if (kind === 'beach_shack') return { it: { name: 'GUBUK ES KELAPA MUDA PANTAI' }, x: 376.4, z: 128 };
     if (kind === 'hospital') return nearest(GAME.city.pois.hospitals || [], function (h) { return h; });
     if (kind === 'home') {
       var owned = locs('safehouse').filter(function (l) { return GAME.shops.owns(l.sh.id); });
@@ -206,14 +280,14 @@ GAME.lola = (function () {
     }],
     ['🌴 WAGIR VICE CITY, 1986', function () {
       return 'Wagir Vice City, 1986. Gemerlap neon, pohon palem, dan aroma gurih HAP Pizza! Dua wilayah: Kota Wagir di pesisir ini — pantai, pusat kota, dan pelabuhan — ' +
-        'dan Isla Verde di seberang kanal. Siang terik, malam syahdu, radio Wagir gak pernah padam, dan semua orang cari cuan Rupiah!';
+        'dan Isla Madura di seberang selat. Siang terik, malam syahdu, radio Wagir gak pernah padam, dan semua orang cari cuan Rupiah!';
     }],
     ['🏙 WILAYAH KOTA WAGIR', function () {
       return 'Ada empat distrik utama di Wagir: OCEAN STRIP di pinggir pantai (ada kasino Lucky Gull, bianglala, klub malam, dan Bank Wagir). ' +
         'CENTRO ALTO di pusat kota (menara pencakar langit tertinggi berlogo HAP Pizza dan studio rekaman). PUERTO VIEJO di pelabuhan (kontainer, derek ekspor, dan bandara). ' +
         'Dan LAS COLINAS di perbukitan (rumah sakit, pangkas rambut, stadion, dan vila megah Salazar di puncak).';
     }],
-    ['🌉 ISLA VERDE (PULAU SEBERANG)', function () {
+    ['🌉 ISLA MADURA (PULAU SEBERANG)', function () {
       var dorado = beat('hit2') ? 'sudah wilayah kita' : 'sarang Rico';
       if (!islaOpen()) return 'Di seberang selat. Dua jembatan utama masih ditutup penjagaan polisi Wagir. ' +
         'Selesaikan empat misiku atau taklukkan lompatan akrobatik di kota ini, maka jembatan akan dibuka lebar!';
@@ -283,6 +357,8 @@ GAME.lola = (function () {
     var w = GAME.police && GAME.police.wanted > 0, law;
     var list = [
       { label: '🧭 APA YANG HARUS KULAKUKAN SEKARANG?', fn: function () { answer(nextThing()); } },
+      { label: '📜 ALUR CERITA UTAMA (BABAK 1–3)', fn: function () { answer(storyTrack()); } },
+      GAME.mysteries ? { label: '📓 JURNAL MISTERI & TEKA-TEKI (' + GAME.mysteries.found + '/' + GAME.mysteries.total + ')', fn: function () { close(); GAME.mysteries.openJournal(); } } : null,
       // her guided first day (guide.js), for anyone who turned it down or
       // walked off part way, until it has been seen through once
       GAME.guide && GAME.guide.canStart() ? { label: '🎓 PANDUAN KOTA (PANDUAN AWAL)', fn: function () { close(); GAME.guide.begin(); } } : null,
@@ -293,6 +369,7 @@ GAME.lola = (function () {
       { label: '📍 ANTAR SAYA KE SUATU TEMPAT', fn: function () { answer(takeMe()); } },
       { label: '📖 JELASKAN TENTANG…', fn: function () { answer(explain()); } },
       { label: '🌴 CERITAKAN TENTANG WAGIR VICE CITY', fn: function () { answer(costaRosa()); } },
+      GAME.stats ? { label: '📊 STATISTIK & PENCAPAIAN KOTA (' + GAME.stats.gather().totalPct + '%)', fn: function () { close(); GAME.stats.open(); } } : null,
       { label: '📊 BAGAIMANA PROGRES SAYA?', fn: function () { answer(howAmI()); } },
       { label: '🎮 PETUNJUK KONTROL', fn: function () { answer(controlsHelp()); } },
       { label: '🍕 PESAN PIZZA SUNGGUHAN (WHATSAPP TOKO)', fn: function () {

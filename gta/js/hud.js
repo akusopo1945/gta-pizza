@@ -627,19 +627,28 @@ GAME.hud = (function () {
       mapMoved += Math.abs(dx) + Math.abs(dy);
       if (mapMoved > 6 && mapZoom > 1) { mapDragged = true; mapPanX -= dx; mapPanY -= dy; drawBigMap(); }
     });
+    el['bigmap'].addEventListener('pointermove', function (e) {
+      if (Object.keys(mapPtrs).length) { hideMapTip(); return; }
+      var r = el.bigmap.getBoundingClientRect();
+      mapHover = { x: e.clientX - r.left, y: e.clientY - r.top };
+      updateMapTip();
+    });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
-      el['bigmap'].addEventListener(ev, function (e) { delete mapPtrs[e.pointerId]; pinchD = 0; });
+      el['bigmap'].addEventListener(ev, function (e) {
+        delete mapPtrs[e.pointerId]; pinchD = 0;
+        if (ev === 'pointerleave') { mapHover = null; hideMapTip(); }
+      });
     });
     ['click', 'touchend'].forEach(function (ev) {
       $('map-zin').addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); api.mapZoom(1.5); });
       $('map-zout').addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); api.mapZoom(1 / 1.5); });
+      if ($('map-toggle-labels')) $('map-toggle-labels').addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); toggleMapLabels(); });
+      if ($('map-toggle-legend')) $('map-toggle-legend').addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); toggleMapLegend(); });
+      if ($('map-center')) $('map-center').addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); mapCenter(); });
+      $('map-clear').addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); GAME.nav.clear(); drawBigMap(); });
+      $('map-close').addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); api.toggleMap(false); });
     });
-    // the full map is drawn to size each time it opens (drawBigMap), so while
-    // it is shut its canvas holds nothing — ~1.7 MB it used to keep for the
-    // rest of the session after the first look
     el['bigmap'].width = el['bigmap'].height = 0;
-    el['map-clear'].addEventListener('click', function () { GAME.nav.clear(); drawBigMap(); });
-    el['map-close'].addEventListener('click', function () { api.toggleMap(false); });
     // like the pause screen: a click on the dark around the map closes it
     ['click', 'touchend'].forEach(function (ev) {
       el['map-screen'].addEventListener(ev, function (e) {
@@ -741,6 +750,100 @@ GAME.hud = (function () {
   // It zooms now (wheel, pinch, the +/- buttons or keys) and pans by drag;
   // the pan is in canvas pixels at the current zoom, held inside the map.
   var mapScale = 1, mapZoom = 1, mapPanX = 0, mapPanY = 0, MAP_ZOOM_MAX = 5;
+  var mapShowLabels = (function () { try { return localStorage.getItem('hap_map_labels') !== '0'; } catch (e) { return true; } })();
+  var mapShowLegend = (function () { try { return localStorage.getItem('hap_map_legend') !== '0'; } catch (e) { return true; } })();
+  var mapHover = null, mapHotspots = [];
+  function maduraLocked() { return !!(GAME.isla && GAME.isla.isOpen && !GAME.isla.isOpen()); }
+  function hideMapTip() {
+    var tip = $('map-tip');
+    if (tip) tip.style.display = 'none';
+  }
+  function updateMapTip() {
+    var tip = $('map-tip');
+    if (!tip || !GAME.mapOpen || !mapHotspots.length) { hideMapTip(); return; }
+    var tx = null, ty = null;
+    if (mapCur) {
+      tx = (mapCur.x + MAP_OX) * MAP_S * mapScale - mapPanX;
+      ty = (mapCur.z + MAP_OY) * MAP_S * mapScale - mapPanY;
+    } else if (mapHover) {
+      tx = mapHover.x; ty = mapHover.y;
+    }
+    if (tx === null) { hideMapTip(); return; }
+    var best = null, bestD2 = 28 * 28;
+    for (var i = 0; i < mapHotspots.length; i++) {
+      var h = mapHotspots[i];
+      var dx = h.x - tx, dy = h.y - ty, d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) { bestD2 = d2; best = h; }
+    }
+    if (!best) { hideMapTip(); return; }
+    var pf = GAME.focus();
+    var dist = Math.round(Math.hypot(best.wx - pf.x, best.wz - pf.z));
+    tip.querySelector('.mt-name').textContent = best.name;
+    tip.querySelector('.mt-sub').textContent = dist + ' m · ' + (onPad() ? '[A] set rute' : 'Klik set rute');
+    tip.style.left = U.clamp(best.x, 90, (el.bigmap.width || window.innerWidth) - 90) + 'px';
+    tip.style.top = Math.max(76, best.y) + 'px';
+    tip.style.display = 'block';
+  }
+  function syncMapUI() {
+    var padOn = onPad();
+    var bl = $('map-toggle-labels');
+    if (bl) {
+      bl.classList.toggle('on', mapShowLabels);
+      bl.innerHTML = (mapShowLabels ? 'LABEL: ON' : 'LABEL: OFF') + ' <kbd>' + (padOn ? 'Y' : 'L') + '</kbd>';
+    }
+    var bg = $('map-toggle-legend');
+    if (bg) {
+      bg.classList.toggle('on', mapShowLegend);
+      bg.innerHTML = 'FILTER <kbd>' + (padOn ? 'D↑' : 'K') + '</kbd>';
+    }
+    var bc = $('map-center');
+    if (bc) bc.innerHTML = 'PUSAT <kbd>' + (padOn ? 'L3' : 'V') + '</kbd>';
+    var bcl = $('map-close');
+    if (bcl) bcl.innerHTML = 'TUTUP <kbd>' + (padOn ? 'B' : 'Esc') + '</kbd>';
+    var bcr = $('map-clear');
+    if (bcr) bcr.innerHTML = 'HAPUS RUTE <kbd>' + (padOn ? 'X' : 'C') + '</kbd>';
+    var dr = $('map-drawer');
+    if (dr) dr.classList.toggle('collapsed', !mapShowLegend);
+    var zv = $('map-zval');
+    if (zv) zv.textContent = mapZoom.toFixed(1) + 'x';
+    var gps = $('map-gps');
+    if (gps) {
+      var pf = GAME.focus();
+      var tgt = GAME.nav.dest || (GAME.missions && GAME.missions.getObjectivePoint && (function () {
+        var o = GAME.missions.getObjectivePoint();
+        return o ? { x: o[0], z: o[1] } : null;
+      })());
+      if (tgt) {
+        gps.style.display = 'inline-block';
+        gps.textContent = 'GPS · ' + Math.round(Math.hypot(tgt.x - pf.x, tgt.z - pf.z)) + 'm';
+      } else {
+        gps.style.display = 'none';
+      }
+    }
+    var meta = $('map-meta');
+    if (meta && GAME.city) {
+      var pf2 = GAME.focus();
+      var dn = GAME.city.districtName ? GAME.city.districtName(pf2.x, pf2.z) : 'MALANG RAYA';
+      meta.textContent = (dn || 'MALANG RAYA').toUpperCase() + ' · POS ' + Math.round(pf2.x) + ', ' + Math.round(pf2.z);
+    }
+  }
+  function toggleMapLabels() {
+    mapShowLabels = !mapShowLabels;
+    try { localStorage.setItem('hap_map_labels', mapShowLabels ? '1' : '0'); } catch (e) {}
+    syncMapUI();
+    if (GAME.mapOpen) drawBigMap();
+  }
+  function toggleMapLegend() {
+    mapShowLegend = !mapShowLegend;
+    try { localStorage.setItem('hap_map_legend', mapShowLegend ? '1' : '0'); } catch (e) {}
+    syncMapUI();
+  }
+  function mapCenter() {
+    if (!GAME.mapOpen) return;
+    mapCentreOnYou = true;
+    if (mapCur) { var f = GAME.focus(); mapCur.x = f.x; mapCur.z = f.z; }
+    drawBigMap();
+  }
   // The map is a pause screen: GAME.frame stops while it is open, so every
   // pulse drawn from GAME.time froze solid. Wall-clock time keeps the rings
   // breathing on the map even though the world behind them is stopped.
@@ -790,8 +893,9 @@ GAME.hud = (function () {
     return islaLabels;
   }
   function clampMapPan(cv) {
-    mapPanX = U.clamp(mapPanX, 0, Math.max(0, MAP_W * mapScale - cv.width));
-    mapPanY = U.clamp(mapPanY, 0, Math.max(0, MAP_H * mapScale - cv.height));
+    var mw = MAP_W * mapScale, mh = MAP_H * mapScale;
+    mapPanX = mw <= cv.width ? -(cv.width - mw) / 2 : U.clamp(mapPanX, 0, mw - cv.width);
+    mapPanY = mh <= cv.height ? -(cv.height - mh) / 2 : U.clamp(mapPanY, 0, mh - cv.height);
   }
   // zoom by `f` keeping the map point under canvas pixel (cx, cy) where it is
   function zoomMapAt(cx, cy, f) {
@@ -824,17 +928,21 @@ GAME.hud = (function () {
     mapLoopId = 0;
   }
   function drawBigMap() {
-    var cv = el.bigmap;    // short screens hand more of their height to the legend and buttons —
-    // a map you can see all of beats a bigger map with the CLOSE button
-    // pushed off the bottom
-    var hFactor = window.innerHeight < 460 ? 0.52 : 0.68;
-    var size = Math.floor(Math.min(window.innerWidth * 0.92, window.innerHeight * hFactor * MAP_W / MAP_H, 900));
-    cv.width = size; cv.height = Math.floor(size * MAP_H / MAP_W);
+    var cv = el.bigmap;
+    var frame = $('map-frame');
+    cv.width = (frame && frame.clientWidth) ? frame.clientWidth : Math.floor(window.innerWidth * 0.9);
+    cv.height = (frame && frame.clientHeight) ? frame.clientHeight : Math.floor(window.innerHeight * 0.88);
     var g = cv.getContext('2d');
-    mapScale = size / MAP_W;   // the whole map across the canvas: zoom 1 (times mapZoom below)
-    g.fillStyle = '#141020';
+    var fitScale = Math.min(cv.width / MAP_W, cv.height / MAP_H) * 0.94;
+    g.fillStyle = '#090d1a';
     g.fillRect(0, 0, cv.width, cv.height);
-    mapScale = mapScale * mapZoom;
+    // subtle tactical grid over ocean backdrop
+    g.strokeStyle = 'rgba(56,232,255,.045)';
+    g.lineWidth = 1;
+    for (var gx = 0; gx < cv.width; gx += 64) { g.beginPath(); g.moveTo(gx, 0); g.lineTo(gx, cv.height); g.stroke(); }
+    for (var gy = 0; gy < cv.height; gy += 64) { g.beginPath(); g.moveTo(0, gy); g.lineTo(cv.width, gy); g.stroke(); }
+    mapScale = fitScale * mapZoom;
+    mapHotspots = [];
     if (mapCentreOnYou) {
       // opened zoomed in: start on wherever you are, not where you last looked
       mapCentreOnYou = false;
@@ -848,6 +956,7 @@ GAME.hud = (function () {
     function w2my(z) { return (z + MAP_OY) * MAP_S * mapScale - mapPanY; }
     // a name, outlined so it reads over streets and water alike
     function label(text, x, y, color, px, align) {
+      if (!mapShowLabels) return;
       g.font = '800 ' + px + 'px "Segoe UI", Arial, sans-serif';
       g.textAlign = align || 'left'; g.textBaseline = 'middle';
       g.lineWidth = 3; g.strokeStyle = 'rgba(8,4,18,.85)';
@@ -857,10 +966,12 @@ GAME.hud = (function () {
     }
     // the districts, faint and large, under everything else
     var dpx = Math.round(U.clamp(11 * Math.sqrt(mapZoom) * cv.width / 900, 9, 22));
-    var dls = DISTRICT_LABELS.concat(islaDistrictLabels());
-    for (var dl = 0; dl < dls.length; dl++) {
-      var D = dls[dl];
-      label(D[0], w2mx(D[1]), w2my(D[2]), 'rgba(207,230,255,.42)', dpx, 'center');
+    var dls = maduraLocked() ? DISTRICT_LABELS : DISTRICT_LABELS.concat(islaDistrictLabels());
+    if (mapShowLabels) {
+      for (var dl = 0; dl < dls.length; dl++) {
+        var D = dls[dl];
+        label(D[0], w2mx(D[1]), w2my(D[2]), 'rgba(207,230,255,.42)', dpx, 'center');
+      }
     }
     // route + destination
     var P = GAME.player;
@@ -922,7 +1033,7 @@ GAME.hud = (function () {
     // mission / respray blips: a mission you have beaten is a ring with a
     // tick in it, one still to do a solid dot; each named once there is room
     var mb = GAME.missions.getBlips();
-    var named = mapZoom >= 1.5 || cv.width >= 700;
+    var named = mapShowLabels && (mapZoom >= 1.5 || cv.width >= 700);
     // The active job starts on a business's doorstep, so the business label
     // and the mission label end up on the same line of pixels. When they
     // collide, the business keeps its badge (so you still find the place)
@@ -941,6 +1052,7 @@ GAME.hud = (function () {
     for (var i = 0; i < mb.length; i++) {
       if (mb[i].kind && !catVis(mb[i].kind)) continue;
       var bx = w2mx(mb[i].x), by = w2my(mb[i].z);
+      if (mb[i].name) mapHotspots.push({ x: bx, y: by, name: mb[i].name, wx: mb[i].x, wz: mb[i].z });
       if (mb[i].kind === 'main') {
         var st = mb[i].state || (mb[i].done ? 'done' : 'open');
         var isNext = st === 'next';
@@ -1011,10 +1123,12 @@ GAME.hud = (function () {
       }
     }
     // labelled POI badges
-    function badge(x, z, color, letter) {
+    function badge(x, z, color, letter, name) {
+      var bx0 = w2mx(x), by0 = w2my(z);
+      if (name) mapHotspots.push({ x: bx0, y: by0, name: name, wx: x, wz: z });
       g.fillStyle = color;
       g.beginPath();
-      g.arc(w2mx(x), w2my(z), 8, 0, Math.PI * 2);
+      g.arc(bx0, by0, 8, 0, Math.PI * 2);
       g.fill();
       g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1.2; g.stroke();
       g.fillStyle = '#0c0816';
@@ -1044,7 +1158,38 @@ GAME.hud = (function () {
         g.fillText(pb.label || '🍕', px, py + 1);
         // An outlet right under the active job keeps its badge but drops its
         // name — the job's own label is what the player is reading there.
+        if (pb.name) mapHotspots.push({ x: px, y: py, name: pb.name, wx: pb.x, wz: pb.z });
         if (!nameBlocked(pb.x, pb.z)) label(pb.name, px + 14, py, pb.color, 11);
+      });
+    }
+    // Custom Interactive Venues (Outlet Sitirejo, Kayutangan Night Club, Warkop 24H, Retro Arcade)
+    if (catVis('shops') && (GAME.beachLife || GAME.volleyball)) {
+      var beachBlips = (GAME.beachLife && GAME.beachLife.blips ? GAME.beachLife.blips() : []).concat(GAME.volleyball && GAME.volleyball.blips ? GAME.volleyball.blips() : []);
+      beachBlips.forEach(function (bb) {
+        var bx2 = w2mx(bb.x), by2 = w2my(bb.z);
+        g.fillStyle = bb.color;
+        g.beginPath(); g.arc(bx2, by2, 10, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = '#ffffff'; g.lineWidth = 2.0; g.stroke();
+        g.fillStyle = '#ffffff';
+        g.font = 'bold 11px Arial, sans-serif';
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(bb.label, bx2, by2 + 0.5);
+        if (bb.name) mapHotspots.push({ x: bx2, y: by2, name: bb.name, wx: bb.x, wz: bb.z });
+        if (!nameBlocked(bb.x, bb.z)) label(bb.name, bx2 + 14, by2, bb.color, 10.5);
+      });
+    }
+    if (catVis('shops') && GAME.interiors && GAME.interiors.venueBlips) {
+      GAME.interiors.venueBlips().forEach(function (vb) {
+        var vx = w2mx(vb.x), vy = w2my(vb.z);
+        g.fillStyle = vb.color;
+        g.beginPath(); g.arc(vx, vy, 10, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = '#ffffff'; g.lineWidth = 2.0; g.stroke();
+        g.fillStyle = '#ffffff';
+        g.font = 'bold 11px Arial, sans-serif';
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(vb.label, vx, vy + 0.5);
+        if (vb.name) mapHotspots.push({ x: vx, y: vy, name: vb.name, wx: vb.x, wz: vb.z });
+        if (!nameBlocked(vb.x, vb.z)) label(vb.name, vx + 14, vy, vb.color, 10.5);
       });
     }
     // Aquatics (Shipwreck & Sunken Treasure Reefs)
@@ -1058,13 +1203,14 @@ GAME.hud = (function () {
         g.font = 'bold 10px Arial, sans-serif';
         g.textAlign = 'center'; g.textBaseline = 'middle';
         g.fillText(ab.label || '⚓', ax, ay + 1);
+        if (ab.name) mapHotspots.push({ x: ax, y: ay, name: ab.name, wx: ab.x, wz: ab.z });
         label(ab.name, ax + 14, ay, ab.color, 10);
       });
     }
     // (street pickups are hidden from map/radar in classic GTA style)
-    if (catVis('hospital')) GAME.city.pois.hospitals.forEach(function (hp) { badge(hp.x, hp.z, HOSPITAL_HEX, 'H'); });
-    if (catVis('police')) GAME.city.pois.stations.forEach(function (st) { badge(st.x, st.z, '#5aa0ff', 'P'); });
-    if (catVis('respray')) GAME.city.pois.resprays.forEach(function (r) { badge(r.door.x, r.door.z, '#c86bff', 'S'); });
+    if (catVis('hospital')) GAME.city.pois.hospitals.forEach(function (hp) { badge(hp.x, hp.z, HOSPITAL_HEX, 'H', '🏥 RUMAH SAKIT'); });
+    if (catVis('police')) GAME.city.pois.stations.forEach(function (st) { badge(st.x, st.z, '#5aa0ff', 'P', '🚓 KANTOR POLISI'); });
+    if (catVis('respray')) GAME.city.pois.resprays.forEach(function (r) { badge(r.door.x, r.door.z, '#c86bff', 'S', '🔧 BENGKEL CAT & REPAIR'); });
     if (GAME.shops) GAME.shops.blips().forEach(function (s) {
       if (!catVis(s.home ? 'home' : 'shops')) return;
       if (s.special) {
@@ -1076,14 +1222,16 @@ GAME.hud = (function () {
         g.font = 'bold 11px Arial, sans-serif';
         g.textAlign = 'center'; g.textBaseline = 'middle';
         g.fillText(s.label, sx, sy);
+        if (s.name) mapHotspots.push({ x: sx, y: sy, name: s.name, wx: s.x, wz: s.z });
         if (!nameBlocked(s.x, s.z)) label(s.name, sx + 14, sy, s.color, 11);
         return;
       }
-      if (!s.home) { badge(s.x, s.z, s.color, s.label); return; }
+      if (!s.home) { badge(s.x, s.z, s.color, s.label, s.name || 'TOKO'); return; }
       // property you OWN is a landmark, not a shop dot: a ringed disc with a
       // drawn house (fonts can't be trusted with ⌂) — the legend does the
       // talking, the way a map should
       var hx = w2mx(s.x), hy = w2my(s.z);
+      mapHotspots.push({ x: hx, y: hy, name: '🏠 ' + (s.name || 'SAFEHOUSE'), wx: s.x, wz: s.z });
       g.fillStyle = s.color;
       g.beginPath(); g.arc(hx, hy, 11, 0, Math.PI * 2); g.fill();
       g.strokeStyle = '#ffffff'; g.lineWidth = 2.2; g.stroke();
@@ -1095,15 +1243,16 @@ GAME.hud = (function () {
       g.fillStyle = s.color;
       g.fillRect(hx - 1.2, hy + 1.4, 2.4, 3.6); // door
     });
-    if (catVis('airport')) badge(GAME.city.airport.apron.x, GAME.city.airport.apron.z, '#8de0ff', '✈');
+    if (catVis('airport')) badge(GAME.city.airport.apron.x, GAME.city.airport.apron.z, '#8de0ff', '✈', '✈️ BANDARA MALANG');
     // the security van on its rounds (streetlife.js), while it is about
-    if (GAME.streetlife) GAME.streetlife.blips().forEach(function (b) { if (b.ring) badge(b.x, b.z, b.color, '$'); });
-    if (catVis('shops') && GAME.city.islaPois) badge(GAME.city.islaPois.factory.x, GAME.city.islaPois.factory.z, DEPOT_HEX, '☀');
+    if (GAME.streetlife) GAME.streetlife.blips().forEach(function (b) { if (b.ring) { var evNames = { brawl:'⚡ KERIBUTAN JALANAN', performer:'🎶 STREET PERFORMER', courier:'🍕 KURIR TERJATUH', roadblock:'🚓 RAZIA POLISI', drop:'📦 DROP PAKET MISTERIUS', van:'🚐 VAN BRANKAS' }; badge(b.x, b.z, b.color, '$', evNames[GAME.streetlife.now] || '⚡ EVENT JALANAN'); } });
+    if (catVis('shops') && GAME.city.islaPois) badge(GAME.city.islaPois.factory.x, GAME.city.islaPois.factory.z, DEPOT_HEX, '☀', '🏭 PABRIK ISLA MADURA');
     // helipads: a ringed cyan disc with an H, one per pad. Both of them —
     // the Alta Verde summit across the channel, and the one on the downtown
     // tower here, which is where the mainland's only helicopter stands.
     shownHelipads().forEach(function (hpb) {
       var hxp = w2mx(hpb.x), hyp = w2my(hpb.z);
+      mapHotspots.push({ x: hxp, y: hyp, name: hpb.name || '🚁 HELIPAD', wx: hpb.x, wz: hpb.z });
       g.fillStyle = '#8de0ff';
       g.beginPath(); g.arc(hxp, hyp, 8, 0, Math.PI * 2); g.fill();
       g.strokeStyle = '#ffffff'; g.lineWidth = 1.5; g.stroke();
@@ -1123,6 +1272,7 @@ GAME.hud = (function () {
       var shut = mo.isla && GAME.isla && !GAME.isla.isOpen();
       g.globalAlpha = shut ? 0.4 : 1;
       var ax = w2mx(mo.x), ay = w2my(mo.z);
+      mapHotspots.push({ x: ax, y: ay, name: '⚓ DERMAGA PERAHU' + (mo.isla ? ' (MADURA)' : ''), wx: mo.x, wz: mo.z });
       g.fillStyle = '#8de0ff';
       g.beginPath(); g.arc(ax, ay, 8, 0, Math.PI * 2); g.fill();
       g.strokeStyle = '#ffffff'; g.lineWidth = 1.5; g.stroke();
@@ -1160,6 +1310,8 @@ GAME.hud = (function () {
         // on the very edge of the map, so the name slides inwards rather
         // than running off the canvas.
         var mName = mb[mi].name || '';
+        if (mName) mapHotspots.push({ x: mx, y: my, name: mName, wx: mb[mi].x, wz: mb[mi].z });
+        if (!mapShowLabels || !mName) continue;
         g.font = '800 11px "Segoe UI", Arial, sans-serif';
         var mW = g.measureText(mName).width;
         var lx = mx - mW / 2;
@@ -1186,6 +1338,61 @@ GAME.hud = (function () {
     g.moveTo(0, 8); g.lineTo(6, -7); g.lineTo(0, -3); g.lineTo(-6, -7);
     g.closePath(); g.fill(); g.stroke();
     g.restore();
+    // GTA V/VI Fog of War: hide unexplored Pulau Madura (Isla Verde) until Suramadu Bridge opens
+    if (maduraLocked()) {
+      mapHotspots = mapHotspots.filter(function (h) { return h.wx <= 535; });
+      var fogStart = w2mx(512), fogSolid = w2mx(578);
+      if (fogStart < cv.width) {
+        g.save();
+        var fGrad = g.createLinearGradient(fogStart, 0, fogSolid, 0);
+        fGrad.addColorStop(0, 'rgba(7,10,20,0)');
+        fGrad.addColorStop(0.55, 'rgba(7,10,20,0.92)');
+        fGrad.addColorStop(1, 'rgba(7,10,20,1)');
+        g.fillStyle = fGrad;
+        g.fillRect(Math.max(0, fogStart), 0, cv.width - Math.max(0, fogStart), cv.height);
+        // Subtle diagonal classified-zone hatching over uncharted Madura
+        var hx0 = Math.max(0, fogSolid);
+        if (hx0 < cv.width) {
+          g.beginPath();
+          g.rect(hx0, 0, cv.width - hx0, cv.height);
+          g.clip();
+          g.strokeStyle = 'rgba(56,232,255,0.045)';
+          g.lineWidth = 1;
+          for (var hd = -cv.height; hd < cv.width; hd += 22) {
+            g.beginPath();
+            g.moveTo(hx0 + hd, 0);
+            g.lineTo(hx0 + hd + cv.height, cv.height);
+            g.stroke();
+          }
+        }
+        g.restore();
+        // Centered uncharted-zone lock badge inside visible fog area
+        var lockX = U.clamp(w2mx(1020), Math.max(fogSolid + 90, cv.width * 0.62), cv.width - 135);
+        var lockY = U.clamp(w2my(0), 115, cv.height - 115);
+        if (lockX > fogStart + 40 && lockX < cv.width - 40) {
+          var up = (GAME.isla && GAME.isla.unlockProgress) ? GAME.isla.unlockProgress() : { done: 0, need: 4 };
+          g.save();
+          g.fillStyle = 'rgba(11,14,28,0.88)';
+          g.strokeStyle = 'rgba(255,79,168,0.55)';
+          g.lineWidth = 1.5;
+          var bw = 236, bh = 86;
+          g.beginPath();
+          g.rect(lockX - bw / 2, lockY - bh / 2, bw, bh);
+          g.fill(); g.stroke();
+          g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.font = '800 13px "Segoe UI", Arial, sans-serif';
+          g.fillStyle = '#ff7eb6';
+          g.fillText('🔒 WILAYAH BELUM TERJAMAH', lockX, lockY - 21);
+          g.font = '700 11px "Segoe UI", Arial, sans-serif';
+          g.fillStyle = '#cbd5e1';
+          g.fillText('PULAU MADURA · SURAMADU DITUTUP', lockX, lockY + 1);
+          g.font = '700 11px ui-monospace, Menlo, monospace';
+          g.fillStyle = '#38e8ff';
+          g.fillText('Selesaikan ' + up.done + '/' + up.need + ' misi untuk membuka', lockX, lockY + 23);
+          g.restore();
+        }
+      }
+    }
     // the pad's cursor: a ring and a cross, over everything but the rose
     if (mapCur) {
       var qx = w2mx(mapCur.x), qy = w2my(mapCur.z);
@@ -1198,7 +1405,7 @@ GAME.hud = (function () {
       g.stroke();
     }
     // compass rose — the big map is drawn north-up, and now it says so
-    var rcx = cv.width - 42, rcy = 42, RR = 24;
+    var rcx = cv.width - 48, rcy = cv.height - 54, RR = 24;
     g.fillStyle = 'rgba(8,4,18,.78)';
     g.beginPath(); g.arc(rcx, rcy, RR + 8, 0, Math.PI * 2); g.fill();
     g.strokeStyle = 'rgba(255,105,180,.8)'; g.lineWidth = 1.5;
@@ -1217,6 +1424,8 @@ GAME.hud = (function () {
     g.fillText('E', rcx + RR - 2, rcy);
     g.fillText('S', rcx, rcy + RR - 1);
     g.fillText('W', rcx - RR + 2, rcy);
+    syncMapUI();
+    updateMapTip();
   }
 
   function onMapClick(e) {
@@ -1248,10 +1457,14 @@ GAME.hud = (function () {
     if (!h) return;
     if (h.getAttribute('data-keys') === null) h.setAttribute('data-keys', h.innerHTML);
     h.innerHTML = GAME.controls && GAME.controls.usingPad()
-      ? '<b>Left stick</b> move the cursor &nbsp;·&nbsp; <b>A</b> set a destination there &nbsp;·&nbsp; <b>X</b> clear &nbsp;·&nbsp; <b>LB / RB</b> zoom &nbsp;·&nbsp; <b>D-pad ← →</b> show one kind &nbsp;·&nbsp; <b>BACK</b> or <b>B</b> close'
+      ? '<b>Stick</b> geser &nbsp;·&nbsp; <b>A</b> rute &nbsp;·&nbsp; <b>X</b> hapus &nbsp;·&nbsp; <b>Y</b> hide/show label &nbsp;·&nbsp; <b>D-pad ↑</b> hide/show filter &nbsp;·&nbsp; <b>D-pad ← →</b> solo &nbsp;·&nbsp; <b>LB/RB</b> zoom &nbsp;·&nbsp; <b>L3</b> pusat &nbsp;·&nbsp; <b>B</b> tutup'
       : h.getAttribute('data-keys');
   }
   function pickMapAt(wx, wz) {
+    if (maduraLocked() && wx > 535) {
+      GAME.hud.message('🔒 Wilayah Madura belum terjamah — selesaikan misi untuk membuka Jembatan Suramadu!', 3.2);
+      return;
+    }
     wx = U.clamp(wx, -495, 1500);
     wz = U.clamp(wz, -540, 540);
     // no charting a course into open sea: a click on the water walks the pin
@@ -1441,7 +1654,7 @@ GAME.hud = (function () {
     g.font = 'italic 700 17px "Segoe UI", Arial, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = 'rgba(150,200,240,0.85)';
-    g.fillText('ISLA ROSA', mx(-70), my(542));
+    g.fillText('ISLA JAVA', mx(-70), my(542));
     if (GAME.city.isla) {
       // just under the island's own southernmost point, wherever that is
       var southZ = -1e9, cxIsla = 0, n = 0;
@@ -1449,7 +1662,7 @@ GAME.hud = (function () {
         var q = GAME.city.isla.ringPt(la, 1);
         southZ = Math.max(southZ, q[1]); cxIsla += q[0]; n++;
       }
-      g.fillText('ISLA VERDE', mx(cxIsla / n), my(Math.min(southZ + 26, 545)));
+      g.fillText('ISLA MADURA', mx(cxIsla / n), my(Math.min(southZ + 26, 545)));
     }
   }
 
@@ -1546,6 +1759,14 @@ GAME.hud = (function () {
     g.rotate(h - Math.PI);
     g.scale(zoom, zoom);
     g.drawImage(mapBuffer, -(px + MAP_OX) * MAP_S, -(pz + MAP_OY) * MAP_S);
+    if (maduraLocked()) {
+      var mx0 = (520 - px) * MAP_S, mx1 = (575 - px) * MAP_S;
+      var mg = g.createLinearGradient(mx0, 0, mx1, 0);
+      mg.addColorStop(0, 'rgba(7,10,20,0)');
+      mg.addColorStop(1, 'rgba(7,10,20,1)');
+      g.fillStyle = mg;
+      g.fillRect(mx0, -(pz + MAP_OY) * MAP_S, 600, MAP_H);
+    }
     // blips (drawn in the rotated frame so they track the map)
     // a lost tape close by glints on the radar (only then: tapes.js)
     if (GAME.tapes) {
@@ -1743,7 +1964,7 @@ GAME.hud = (function () {
   }
 
   function updateCashText() {
-    el.cash.textContent = 'Rp ' + Math.floor(shownCash).toLocaleString('id-ID');
+    el.cash.textContent = GAME.fmtRp ? GAME.fmtRp(shownCash) : ('Rp ' + Math.floor(shownCash) + 'K');
   }
 
   function update(dt) {
@@ -1959,7 +2180,7 @@ GAME.hud = (function () {
     // what the mission count is FOR while the bridges are still shut
     var pm = $('pause-missions');
     if (pm) pm.textContent = !GAME.missions ? '' : isOpen ? (done >= GAME.missions.DEFS.length ? 'Every mission done.' : '')
-      : Math.min(done, 4) + ' of 4 missions to open the bridges to Isla Verde.';
+      : Math.min(done, 4) + ' / 4 misi untuk membuka Jembatan Suramadu ke Isla Madura.';
     var sj = $('pause-stunts');
     if (sj) sj.textContent = GAME.stunts && GAME.stunts.complete ? 'Every stunt jump found.' : '';
   }
@@ -2139,7 +2360,7 @@ GAME.hud = (function () {
         (GAME.isTouch ? 'Tap the radar for the map.' : 'P opens the map.');
     } },
     { at: 17, text: function () {
-      return GAME.isla && !GAME.isla.isOpen() ? 'Pass any 4 of them and the bridges east to Isla Verde open.' : '';
+      return GAME.isla && !GAME.isla.isOpen() ? 'Selesaikan 4 misi untuk membuka Jembatan Suramadu ke Isla Madura.' : '';
     } }
   ];
   function stepTips(dt) {
@@ -2251,6 +2472,9 @@ GAME.hud = (function () {
       if (code === 'Enter' || code === 'KeyE') closeDialog(true);
       else if (code === 'Escape') closeDialog(false);
     },
+    toggleMapLabels: toggleMapLabels,
+    toggleMapLegend: toggleMapLegend,
+    mapCenter: mapCenter,
     toggleMap: function (force) {
       if (!GAME.started) return;
       var open = force !== undefined ? force : !GAME.mapOpen;
@@ -2269,6 +2493,8 @@ GAME.hud = (function () {
       } else {
         stopMapLoop();
         mapCur = null;
+        mapHover = null;
+        hideMapTip();
         el.bigmap.width = el.bigmap.height = 0;
         if (!GAME.paused) GAME.audio.resume(); // don't leave the context suspended
       }

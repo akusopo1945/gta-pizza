@@ -147,23 +147,20 @@ GAME.groundShadows = (function () {
   // where the ground is under something that is at height `y`, and how much
   // of its shadow survives the gap. Above about eight metres there is no
   // contact left to describe, and the blob is gone rather than smeared.
-  function groundUnder(x, z, y) {
+  function groundUnder(x, z, y, isAir) {
     var gy = 0, onPave = false;
     if (GAME.city && GAME.city.groundY) gy = GAME.city.groundY(x, z, y);
-    // A pavement stands 18 cm proud of the road and the height model has never
-    // known it, so a shadow laid at street level under a man on the pavement
-    // sits inside the slab. Ask the pavement first.
     if (GAME.city && GAME.city.paveY) {
       var py = GAME.city.paveY(x, z);
       if (py > gy && y - py > -1.2) { gy = py; onPave = true; }
     }
-    if (y - gy > 9 || y - gy < -2) { gy = y; onPave = false; }   // on a roof or a ramp: keep it local
+    if (y - gy < -2) { gy = y; onPave = false; }
     var gap = Math.max(0, y - gy);
-    // How far above the surface the quad floats is not a taste: the road plane
-    // sits 3 cm up and the pavement 18, so the shadow has to clear whichever
-    // it is lying on, and no more — a quad at ankle height is cut in half by
-    // the very legs it is supposed to be under.
-    return { y: gy + (onPave ? 0.014 : 0.045), fade: Math.max(0, 1 - gap / 8) };
+    // Aircraft & airborne objects never carry a floating mid-air shadow
+    if (isAir && gap > 1.8) return { y: gy, fade: 0 };
+    if (gap >= 7.5) return { y: gy, fade: 0 };
+    var maxGap = isAir ? 1.8 : 7.5;
+    return { y: gy + (onPave ? 0.014 : 0.045), fade: Math.max(0, 1 - gap / maxGap) };
   }
 
   function update(dt) {
@@ -181,14 +178,17 @@ GAME.groundShadows = (function () {
 
     // the player first: if the budget runs out, this is the shadow that stays
     var P = GAME.player;
+    if (P && P.interior) { geo.instanceCount = 0; mesh.visible = false; return; }
     if (P && P.pos) {
       var px = P.inCar && P.car ? P.car.pos.x : P.pos.x;
       var pz = P.inCar && P.car ? P.car.pos.z : P.pos.z;
       var py = P.inCar && P.car ? P.car.pos.y : P.pos.y;
       if ((px - cx) * (px - cx) + (pz - cz) * (pz - cz) < reach2) {
-        var g = groundUnder(px, pz, py);
+        var pSp = (P.inCar && P.car && P.car.spec) ? P.car.spec : {};
+        var pAir = !!(pSp.plane || pSp.heli || pSp.gunship || P.chute || P.jetpack);
+        var g = groundUnder(px, pz, py, pAir);
         if (P.inCar && P.car) {
-          var sp = P.car.spec || {};
+          var sp = pSp;
           var L = sp.l || 4.2, W = sp.w || 1.8;
           addOne(px, g.y, pz, W * 1.55, L / Math.max(0.6, W), P.car.heading || 0, g.fade * 1.0);
         } else {
@@ -208,9 +208,9 @@ GAME.groundShadows = (function () {
         var dx = c.pos.x - cx, dz = c.pos.z - cz;
         if (dx * dx + dz * dz > reach2) continue;
         if (c === (P && P.car)) continue;   // already placed, and heavier
-        var cg = groundUnder(c.pos.x, c.pos.z, c.pos.y);
-        if (cg.fade <= 0.01) continue;
         var cs = c.spec || {};
+        var cg = groundUnder(c.pos.x, c.pos.z, c.pos.y, !!(cs.plane || cs.heli || cs.gunship));
+        if (cg.fade <= 0.01) continue;
         var cl = cs.l || 4.2, cw = cs.w || 1.8;
         addOne(c.pos.x, cg.y, c.pos.z, cw * 1.55, cl / Math.max(0.6, cw), c.heading || 0, cg.fade * 0.9);
       }

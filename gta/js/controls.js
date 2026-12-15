@@ -136,7 +136,7 @@ GAME.controls = (function () {
   // what the buttons mean on a menu (pause screen arrows and Enter)
   var MENU = { 0: 'Enter', 1: 'Escape', 9: 'Escape', 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight' };
   // and on the full map, where the left stick moves a cursor (hud.mapPad)
-  var MAP = { 0: 'Enter', 1: 'Escape', 9: 'Escape', 8: 'KeyP', 2: 'KeyC', 4: 'Minus', 5: 'Equal', 14: 'ArrowLeft', 15: 'ArrowRight' };
+  var MAP = { 0: 'Enter', 1: 'Escape', 9: 'Escape', 8: 'KeyP', 2: 'KeyC', 3: 'KeyL', 4: 'Minus', 5: 'Equal', 10: 'KeyV', 11: 'KeyV', 12: 'KeyK', 13: 'KeyK', 14: 'ArrowLeft', 15: 'ArrowRight' };
 
   var held = {}, sent = {}, fireHeld = false, aimHeld = false, meleeHeld = false, toldPad = false;
   var lastPad = false;
@@ -251,6 +251,7 @@ GAME.controls = (function () {
     var inp = GAME.input, P = GAME.player;
     var dialog = !!(GAME.hud && GAME.hud.dialogOpen && GAME.hud.dialogOpen());
     var empire = !!(GAME.pizzaEmpire && GAME.pizzaEmpire.isOpen);
+    var vbActive = !!(GAME.volleyball && GAME.volleyball.active) || !!(GAME.arcade && GAME.arcade.isOpen);
     var menu = dialog || open || empire || GAME.paused || GAME.mapOpen || GAME.shopOpen || GAME.shareOpen || GAME.lolaOpen || GAME.sceneOpen || !GAME.started || (GAME.royale && typeof GAME.royale.isActive === 'function' && GAME.royale.isActive() && GAME.royale.state === 'lobby');
 
     // Left stick (Movement)
@@ -360,9 +361,9 @@ GAME.controls = (function () {
 
     var onFoot = !(P && P.inCar);
     var gunship = !onFoot && !menu && P.car && P.car.spec.gunship;
-    var fire = !menu && (onFoot ? pad.rt > 0.5 : !!(gunship && bt[5] && bt[5].pressed));
-    var aim = !menu && (onFoot ? pad.lt > 0.5 : !!(gunship && bt[4] && bt[4].pressed));
-    var melee = !menu && onFoot && !!(bt[1] && bt[1].pressed);
+    var fire = !menu && !vbActive && (onFoot ? pad.rt > 0.5 : !!(gunship && bt[5] && bt[5].pressed));
+    var aim = !menu && !vbActive && (onFoot ? pad.lt > 0.5 : !!(gunship && bt[4] && bt[4].pressed));
+    var melee = !menu && !vbActive && onFoot && !!(bt[1] && bt[1].pressed);
 
     var wantLmb = fire || melee;
     var wasLmb = fireHeld || meleeHeld;
@@ -371,7 +372,13 @@ GAME.controls = (function () {
     if (aim !== aimHeld) inp.rmb = aim;
     fireHeld = fire; aimHeld = aim; meleeHeld = melee;
 
+    var padSuppressed = vbActive || (performance.now() < (GAME.suppressPadUntil || 0));
     for (var b = 0; b < bt.length; b++) {
+      if (padSuppressed) {
+        held[b] = !!(bt[b] && bt[b].pressed);
+        if (sent[b]) { keyUp(sent[b]); sent[b] = null; }
+        continue;
+      }
       // In gameplay the D-pad (12-15) was already consumed above for weapon
       // cycling and radio tuning; only menus send it through the key bridge
       // as arrow keys. (`dpadMoving` used to sit here, was never declared,

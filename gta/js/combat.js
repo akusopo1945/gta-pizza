@@ -852,7 +852,7 @@ GAME.combat = (function () {
       if (canP1) {
         if (p.type === 'health') { if (P.health >= 100) continue; P.health = Math.min(100, P.health + 50); }
         else if (p.type === 'armor') { if (P.armor >= 100) continue; P.armor = Math.min(100, P.armor + 50); }
-        else if (p.type === 'cash') { var amt = p.amount || 10 + Math.floor(Math.random() * 30); GAME.addCash(amt * 1000); label = 'Rp ' + (amt * 1000).toLocaleString('id-ID'); }
+        else if (p.type === 'cash') { var amt = p.amount || (10 + Math.floor(Math.random() * 26)); GAME.addCash(amt); label = GAME.fmtRp ? GAME.fmtRp(amt) : ('Rp ' + amt + 'K'); }
         else giveWeapon(p.type, PICKUP_AMMO[p.type] || 10);
         GAME.audio.pickup();
         GAME.haptics.pickup();
@@ -868,8 +868,8 @@ GAME.combat = (function () {
           P2.armor = Math.min(100, P2.armor + 50);
           label = '🛡️ [2P LUSI] ROMPI +50';
         } else if (p.type === 'cash') {
-          var amt2 = p.amount || 10 + Math.floor(Math.random() * 30);
-          GAME.addCash(amt2 * 1000);
+          var amt2 = p.amount || (10 + Math.floor(Math.random() * 26));
+          GAME.addCash(amt2);
           label = '💵 [2P LUSI] Rp ' + (amt2 * 1000).toLocaleString('id-ID');
         } else {
           // Weapon pickup for P2!

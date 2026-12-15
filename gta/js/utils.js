@@ -17,7 +17,7 @@ window.GAME = {
   started: false,
   paused: false,
   isTouch: false,
-  settings: { pixelRatioCap: 2, bubbleRadius: 150, maxTraffic: 12, maxPeds: 18, maxParked: 14, maxBoats: 5 }
+  settings: { pixelRatioCap: 1.25, bubbleRadius: 150, maxTraffic: 12, maxPeds: 18, maxParked: 14, maxBoats: 5 }
 };
 
 function mulberry32(seed) {
@@ -792,3 +792,21 @@ GAME.inPlainView = function (x, y, z) {
   // a block between you and it hides it; things lower than your eye do not
   return GAME.city.hash.segmentClear(cx, cz, x, z, cam.position.y);
 };
+
+// Format internal cash units (1 unit = Rp 1.000) into realistic Rupiah: Rp 45K, Rp 5 Jt, Rp 1,25 Jt
+GAME.fmtRp = function (n) {
+  var v = Math.floor(Number(n) || 0);
+  if (v === 0) return 'Rp 0';
+  var sign = v < 0 ? '-' : '';
+  var a = Math.abs(v);
+  if (a >= 1000000) {
+    var m = (a / 1000000).toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
+    return sign + 'Rp ' + m + ' M';
+  }
+  if (a >= 1000) {
+    var jt = (a / 1000).toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
+    return sign + 'Rp ' + jt + ' Jt';
+  }
+  return sign + 'Rp ' + a.toLocaleString('id-ID') + 'K';
+};
+if (typeof U !== 'undefined') U.fmtRp = GAME.fmtRp;

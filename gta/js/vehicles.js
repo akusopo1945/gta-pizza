@@ -141,12 +141,12 @@ var VEHICLES = {
   van: { label: 'Cargo Van', maxSpeed: 23, accel: 7, grip: 6, turn: 1.7, hp: 360, l: 5.1, w: 2.1, cabinH: 1.0, bodyH: 0.9, colors: [0x9a8a78, 0x7888a0, 0xa87868] },
   police: { label: 'Cruiser', maxSpeed: 35, accel: 13.5, grip: 5.0, turn: 2.4, hp: 280, l: 4.6, w: 1.95, cabinH: 0.6, bodyH: 0.55, colors: [0xe8ecf2] },
   ambulance: { label: 'Ambulance', maxSpeed: 27, accel: 8.5, grip: 5.6, turn: 1.8, hp: 335, l: 5.3, w: 2.15, cabinH: 1.15, bodyH: 1.0, colors: [0xf2f2f6] },
-  motorcycle: { label: 'HAP Pizza Scooter', maxSpeed: 46, accel: 22, grip: 2.9, turn: 3.1, hp: 180, l: 2.2, w: 0.7, cabinH: 0.0, bodyH: 0.45, colors: [0xb71c1c, 0xf5a623, 0xff2f7a, 0x20242e], bike: true },
+  motorcycle: { label: 'HAP Pizza Scooter', maxSpeed: 40, accel: 17, grip: 2.9, turn: 3.1, hp: 180, l: 2.2, w: 0.7, cabinH: 0.0, bodyH: 0.45, colors: [0xb71c1c, 0xf5a623, 0xff2f7a, 0x20242e], bike: true },
   // Easter egg exclusive: Bilal's secret high-speed scooter at Cove Madura
-  pizzasultan: { label: 'Pizza Boy Turbo Sultan', maxSpeed: 62, accel: 32, grip: 3.8, turn: 3.4, hp: 280, l: 2.2, w: 0.7, cabinH: 0.0, bodyH: 0.45, colors: [0xb71c1c], bike: true, trim: 0xf5a623 },
+  pizzasultan: { label: 'Pizza Boy Turbo Sultan', maxSpeed: 50, accel: 22, grip: 3.8, turn: 3.4, hp: 280, l: 2.2, w: 0.7, cabinH: 0.0, bodyH: 0.45, colors: [0xb71c1c], bike: true, trim: 0xf5a623 },
   // showroom exclusive: never in traffic, never parked on a verge — the only
   // way onto one is to pay GRAN ROSA MOTORS for it
-  superbike: { label: 'Cormorán GT', maxSpeed: 55, accel: 27, grip: 3.5, turn: 3.3, hp: 210, l: 2.3, w: 0.72, cabinH: 0.0, bodyH: 0.5, colors: [0x101018], bike: true, trim: 0x38e8ff },
+  superbike: { label: 'Cormorán GT', maxSpeed: 47, accel: 20, grip: 3.5, turn: 3.3, hp: 210, l: 2.3, w: 0.72, cabinH: 0.0, bodyH: 0.5, colors: [0x101018], bike: true, trim: 0x38e8ff },
   helicopter: { label: 'Pelicano', maxSpeed: 34, accel: 12, grip: 4, turn: 2, hp: 130, l: 8.5, w: 2.4, cabinH: 1.4, bodyH: 1.5, colors: [0x2a2e3a, 0xf0f0f0, 0xff2f7a], heli: true },
   // the big bird: guns and rockets — granted by finishing everything, or
   // bought over the showroom counter by anyone with the money
@@ -948,13 +948,19 @@ GAME.vehicles = (function () {
     // would fire it off the ramp at half again everything else.
     car.boostT = Math.max(0, (car.boostT || 0) - dt);
     car.hitCd = Math.max(0, (car.hitCd || 0) - dt);
-    var boost = (car.boostT > 0 || car.nosActive) ? (spec.bike ? 2 : 3) : (car.tuned ? 1.45 : 1);
+    var isBoost = (car.boostT > 0 || car.nosActive);
+    var boostSp = isBoost ? (spec.bike ? 1.38 : 1.55) : 1;
+    var boostAcc = isBoost ? 1.65 : 1;
+    var tuneSp = car.tuned ? 1.22 : 1;
+    var tuneAcc = car.tuned ? 1.25 : 1;
+    var paceSp = (spec.plane || spec.heli) ? 1 : 0.70;
+    var paceAcc = (spec.plane || spec.heli) ? 1 : 0.74;
     // a rival's rubber band (missions.js) moves what the car can DO rather
     // than what its driver asks for — they race the same machine you do, so
     // more pedal could only ever match your speed, never close on you
     var edge = car.raceEdge || 1;
-    var maxSp = spec.maxSpeed * boost * (car.tuned ? 1.4 : 1) * (surf < 1 ? 0.55 : 1) * (car.spiked ? 0.55 : 1) * edge;
-    var accel = spec.accel * boost * (car.tuned ? 1.8 : boost) * (surf < 1 ? 0.6 : 1) * edge;
+    var maxSp = spec.maxSpeed * paceSp * boostSp * tuneSp * (surf < 1 ? 0.55 : 1) * (car.spiked ? 0.55 : 1) * edge;
+    var accel = spec.accel * paceAcc * boostAcc * tuneAcc * (surf < 1 ? 0.6 : 1) * edge;
     if (car.stage >= 2 && !car.invulnerable) { maxSp *= 0.6; accel *= 0.5; }
     // A capped launcher sets the pace on its own deck. It hauls whatever is on
     // it up to the cap, and the car's own top speed used to clamp that straight

@@ -227,11 +227,11 @@ Measured on the reference build: **~270–295 draw calls**, **~179k triangles**,
 - [x] Cinematic post-processing pipeline (bloom, grain, vignette, speed smear)
 - [x] Instanced contact shadows + pavement height model
 - [x] Procedural road & pavement textures
-- [ ] Speed-driven FOV and trauma-based camera shake
-- [ ] Directional sun shadows (High tier only)
-- [ ] Sky dome with sun disc and parallax cloud layers
-- [ ] Wet-road reflections during rain
-- [ ] Dynamic resolution scaling on slow frames
+- [x] Speed-driven FOV and trauma-based camera shake
+- [x] Directional sun shadows (High tier only)
+- [x] Sky dome with sun disc and parallax cloud layers
+- [x] Wet-road reflections during rain
+- [x] Dynamic resolution scaling on slow frames
 
 ---
 

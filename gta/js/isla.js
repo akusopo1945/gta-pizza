@@ -834,7 +834,7 @@ GAME.isla = (function () {
     south.endY = groundY(sB[0], sB[1]);
 
     city.addIsland({
-      id: 'isla', name: 'Isla Verde', contains: contains,
+      id: 'isla', name: 'Isla Madura', contains: contains,
       centre: { x: C.cx, z: C.cz }, groundY: groundY, shorePoint: shorePoint,
       onRoad: onRoad, nearestRoadPoint: nearestRoadPoint
     });

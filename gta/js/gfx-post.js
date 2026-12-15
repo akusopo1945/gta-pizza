@@ -44,7 +44,7 @@ GAME.post = (function () {
   var quadScene = null, quadCam = null, quad = null;
   var brightMat = null, blurMat = null, compMat = null;
   var rtW = 0, rtH = 0;
-  var halfFloat = false;
+  var _rtSz = new THREE.Vector2();
 
   // driven from the frame: how fast the player is actually moving, and a
   // smoothed version so the smear eases instead of snapping with the throttle
@@ -124,11 +124,11 @@ GAME.post = (function () {
     '  vec3 col;',
     '  if (s > 0.002) {',
     '    col = vec3(0.0);',
-    '    for (int i = 0; i < 6; i++) {',
-    '      float k = float(i) / 5.0;',
+    '    for (int i = 0; i < 4; i++) {',
+    '      float k = float(i) / 3.0;',
     '      col += texture2D(tScene, uv - fromCentre * (k * s * 0.075)).rgb;',
     '    }',
-    '    col /= 6.0;',
+    '    col *= 0.25;',
     '  } else {',
     '    col = texture2D(tScene, uv).rgb;',
     '  }',
@@ -171,21 +171,19 @@ GAME.post = (function () {
     '}'
   ].join('\n');
 
-  function makeRT(w, h) {
-    var o = {
+  function makeRT(w, h, withDepth) {
+    return new THREE.WebGLRenderTarget(w, h, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
-      depthBuffer: true,
+      type: THREE.UnsignedByteType,
+      depthBuffer: !!withDepth,
       stencilBuffer: false
-    };
-    if (halfFloat) o.type = THREE.HalfFloatType;
-    return new THREE.WebGLRenderTarget(w, h, o);
+    });
   }
 
   function init(r) {
     renderer = r;
-    halfFloat = !!(r.capabilities && r.capabilities.isWebGL2);
     try {
       quadScene = new THREE.Scene();
       quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -224,18 +222,17 @@ GAME.post = (function () {
 
   function resize(force) {
     if (!renderer) return;
-    var v = new THREE.Vector2();
-    renderer.getDrawingBufferSize(v);
-    var w = Math.max(2, Math.floor(v.x)), h = Math.max(2, Math.floor(v.y));
+    renderer.getDrawingBufferSize(_rtSz);
+    var w = Math.max(2, Math.floor(_rtSz.x)), h = Math.max(2, Math.floor(_rtSz.y));
     if (!force && w === rtW && h === rtH) return;
     rtW = w; rtH = h;
     var bw = Math.max(2, Math.floor(w / 4)), bh = Math.max(2, Math.floor(h / 4));
     if (rtScene) rtScene.dispose();
     if (rtBrightA) rtBrightA.dispose();
     if (rtBrightB) rtBrightB.dispose();
-    rtScene = makeRT(w, h);
-    rtBrightA = makeRT(bw, bh);
-    rtBrightB = makeRT(bw, bh);
+    rtScene = makeRT(w, h, true);
+    rtBrightA = makeRT(bw, bh, false);
+    rtBrightB = makeRT(bw, bh, false);
     if (compMat) compMat.uniforms.texel.value.set(1 / w, 1 / h);
     if (blurMat) blurMat.uniforms.dir.value.set(1 / bw, 0);
   }
@@ -261,7 +258,6 @@ GAME.post = (function () {
   function blit(material, target) {
     quad.material = material;
     renderer.setRenderTarget(target);
-    renderer.clear(true, false, false);
     renderer.render(quadScene, quadCam);
   }
 

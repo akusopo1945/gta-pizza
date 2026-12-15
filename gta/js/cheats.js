@@ -93,10 +93,10 @@ GAME.cheats = (function () {
     HAPPIZZA: function () {
       P().health = 100;
       P().armor = 100;
-      P().cash = (P().cash || 0) + 1000;
+      GAME.addCash(1000);
       GAME.police.clearWanted();
       ride('motorcycle');
-      return '🍕 PAKET KURIR HAP PIZZA! +Rp 1.000.000 & Motor Skuter Baru!';
+      return '🍕 PAKET KURIR HAP PIZZA! +' + (GAME.fmtRp ? GAME.fmtRp(1000) : 'Rp 1 Jt') + ' & Motor Skuter Baru!';
     },
     ASPIRINE: function () { P().health = 100; return 'Health restored'; },
     PRECIOUSPROTECTION: function () { P().armor = 100; return 'Armour'; },
@@ -374,7 +374,7 @@ GAME.cheats = (function () {
     ['cars', 'CARS AND BOATS'], ['crowd', 'THE CROWD'], ['sky', 'THE SKY AND THE CLOCK']];
   var CATALOG = [
     { code: 'TWOPLAYER', g: 'you', icon: '👥', name: '2-Player Lusi (Duet Co-Op)', what: 'Aktifkan / nonaktifkan Player 2 (Lusi) untuk petualangan bersama Johan!', pad: 'UP UP LB RB LEFT RIGHT A B', on: function () { return GAME.coop && GAME.coop.active; } },
-    { code: 'HAPPIZZA', g: 'ride', icon: '🍕', name: 'HAP Pizza Pack', what: 'Uang Rp 1.000, darah & rompi penuh, hapus bintang buronan, dan spawn motor HAP Scooter!', pad: 'UP UP DOWN DOWN LEFT RIGHT A B' },
+    { code: 'HAPPIZZA', g: 'ride', icon: '🍕', name: 'HAP Pizza Pack', what: 'Uang Rp 1 Jt, darah & rompi penuh, hapus bintang buronan, dan spawn motor HAP Scooter!', pad: 'UP UP DOWN DOWN LEFT RIGHT A B' },
     { code: 'ASPIRINE', g: 'you', icon: '❤️', name: 'Health', what: 'Back to full health.', pad: 'UP LEFT B A A RB UP RIGHT' },
     { code: 'PRECIOUSPROTECTION', g: 'you', icon: '🛡️', name: 'Armour', what: 'A full vest.', pad: 'LEFT B UP RIGHT LEFT B UP LB' },
     { code: 'STILLLIKEDRESSINGUP', g: 'you', icon: '👕', name: 'New look', what: 'A random outfit and cut off the racks, kept.', pad: 'UP LEFT RIGHT UP RIGHT B RIGHT B' },

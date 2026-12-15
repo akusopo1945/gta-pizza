@@ -45,20 +45,21 @@ GAME.business = (function () {
   }
 
   // the counter rows (shops.js puts them under the trade's own)
+  function fmt(n) { return GAME.fmtRp ? GAME.fmtRp(n) : ('Rp ' + Math.floor(n).toLocaleString('id-ID') + 'K'); }
   function rows(loc) {
     var d = loc && DEFS[loc.id];
     if (!d) return [];
     if (!owns(loc.id)) {
-      return [{ id: 'biz_buy', name: 'BUY THE BUSINESS', price: d.price,
+      return [{ id: 'biz_buy', name: 'BELI BISNIS INI', price: d.price,
         ds: d.perFare
-          ? 'Yours outright. It takes about $' + d.day.toLocaleString() + ' a day to start with, and every fare you drive puts $' + d.perFare +
-            ' a day more on the board, up to $' + (d.day + d.perFare * d.fares).toLocaleString() + ' — come by and empty the till (it holds three days).'
-          : 'Yours outright. It takes about $' + d.day.toLocaleString() + ' a day into the till — come by and empty it (it holds three days).' }];
+          ? 'Milikmu sepenuhnya. Penghasilan awal ' + fmt(d.day) + '/hari, dan tiap penumpang menambah ' + fmt(d.perFare) +
+            '/hari hingga ' + fmt(d.day + d.perFare * d.fares) + ' — mampir untuk ambil setoran (muat 3 hari).'
+          : 'Milikmu sepenuhnya. Menghasilkan sekitar ' + fmt(d.day) + '/hari di laci kasir — mampir untuk mengambil setoran (muat 3 hari).' }];
     }
     var t = till(loc.id);
-    var board = d.perFare ? '  Fares on the board: ' + Math.min(d.fares, prefs().fares) + ' of ' + d.fares + ' — $' + rate(loc.id).toLocaleString() + ' a day.' : '';
-    return [{ id: 'biz_till', name: 'THE TILL', price: 0, noPrice: true, chip: 'TAKE', off: t < 1,
-      ds: (t < 1 ? 'Empty. It fills through the day.' : '$' + t.toLocaleString() + ' waiting' + (t >= cap(loc.id) ? ' — full.' : '.')) + board }];
+    var board = d.perFare ? '  Penumpang tercatat: ' + Math.min(d.fares, prefs().fares) + '/' + d.fares + ' — ' + fmt(rate(loc.id)) + '/hari.' : '';
+    return [{ id: 'biz_till', name: 'LACI KASIR (SETORAN)', price: 0, noPrice: true, chip: 'AMBIL', off: t < 1,
+      ds: (t < 1 ? 'Kosong. Laci kasir terisi otomatis sepanjang hari.' : fmt(t) + ' siap diambil' + (t >= cap(loc.id) ? ' — penuh!' : '.')) + board }];
   }
   // what a row does (shops.js has already taken the price)
   function act(loc, id) {
@@ -66,7 +67,7 @@ GAME.business = (function () {
     if (id === 'biz_buy') {
       s.owned[loc.id] = true;
       s.till[loc.id] = 0;
-      GAME.hud.message(nameOf(loc.id) + ' is yours. The till fills through the day — come by and empty it.', 4);
+      GAME.hud.message(nameOf(loc.id) + ' resmi milikmu! Laci kasir terisi otomatis sepanjang hari.', 4);
       if (GAME.track) GAME.track('business-bought');
       if (GAME.lola) GAME.lola.first('business');
     } else if (id === 'biz_till') {
@@ -75,7 +76,7 @@ GAME.business = (function () {
       GAME.addCash(t);
       s.till[loc.id] = 0;
       s.told[loc.id] = false;
-      GAME.hud.message('The takings: +$' + t.toLocaleString(), 3);
+      GAME.hud.message('Setoran bisnis diambil: +' + fmt(t), 3);
     }
     GAME.save();
     return true;
@@ -93,7 +94,7 @@ GAME.business = (function () {
       s.till[id] = Math.min(c, was + rate(id) * dt / dayLen());
       if (s.till[id] >= c && was < c && !s.told[id]) {
         s.told[id] = true;
-        GAME.hud.pager('LOLA', 'The till at ' + nameOf(id) + ' is full, kid. Money sat on a counter is money somebody else is looking at.', 7);
+        GAME.hud.pager('LOLA', 'Laci kasir di ' + nameOf(id) + ' sudah penuh! Segera mampir dan ambil setorannya sebelum diincar orang.', 7);
       }
     }
     // (kept, a few times a minute, rather than every tick)

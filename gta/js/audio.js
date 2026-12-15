@@ -394,10 +394,67 @@ GAME.audio = (function () {
           if (st % 2 === 0) tone(midi(this.mel[(st / 2 + bar * 2) % this.mel.length]), spb * 1.7, 0.1, 'square', 0, t, verb);
           if (st % 16 === 0) for (var i = 0; i < chord.length; i++) tone(midi(chord[i] + 12), spb * 12, 0.05, 'sawtooth', 0, t, verb);
         }
+      },
+      {
+        name: 'VICE VI OST FM', bpm: 108, ost: true,
+        chords: [[57, 60, 64]], bass: [45],
+        play: function () {}
       }
     ];
     // a secret station is on the dial only once it has been earned
-    function avail(i) { return i >= stations.length || !stations[i].secret || !!(GAME.prefs && GAME.prefs.tapeDeck); }
+    var ostEl = null, ostIdx = 0, ostTrackId = '', ostLastToast = '';
+    function ownedOstTracks() {
+      var owned = (GAME.prefs && Array.isArray(GAME.prefs.ownedOst)) ? GAME.prefs.ownedOst : [];
+      if (!owned.length) return [];
+      var cat = Array.isArray(GAME.ostCatalog) && GAME.ostCatalog.length ? GAME.ostCatalog : [
+        { id: 'flower_hurricane', title: 'Flower In A Hurricane (GTA VI OST)', file: '/assets/audio/ost/flower-in-a-hurricane.mp3' }
+      ];
+      return cat.filter(function (t) { return owned.indexOf(t.id) >= 0; });
+    }
+    function syncOst(forceStop) {
+      var st = stations[current];
+      var wantPlay = !forceStop && !!st && !!st.ost && playing && !!ctx && ctx.state === 'running' && !radioSilent() && radioVol > 0.01 && !muted && musicOn;
+      if (!wantPlay) {
+        if (ostEl && !ostEl.paused) { try { ostEl.pause(); } catch (e) {} }
+        return;
+      }
+      var list = ownedOstTracks();
+      if (!list.length) {
+        if (ostEl && !ostEl.paused) { try { ostEl.pause(); } catch (e) {} }
+        return;
+      }
+      var tr = list[ostIdx % list.length];
+      if (!ostEl) {
+        ostEl = new Audio();
+        ostEl.preload = 'none';
+        ostEl.crossOrigin = 'anonymous';
+        ostEl.onended = function () {
+          ostIdx = (ostIdx + 1) % Math.max(1, ownedOstTracks().length);
+          ostTrackId = '';
+          syncOst();
+        };
+      }
+      if (ostTrackId !== tr.id) {
+        ostTrackId = tr.id;
+        ostEl.src = tr.file;
+        ostEl.currentTime = 0;
+        if (ostLastToast !== tr.id && GAME.hud && GAME.hud.message) {
+          ostLastToast = tr.id;
+          GAME.hud.message('🎵 VICE VI OST FM — ' + tr.title, 3.2);
+        }
+      }
+      ostEl.volume = Math.max(0, Math.min(1, radioVol * 0.85));
+      if (ostEl.paused) {
+        var pr = ostEl.play();
+        if (pr && pr.catch) pr.catch(function () {});
+      }
+    }
+    function avail(i) {
+      if (i >= stations.length) return true;
+      if (stations[i].ost) return ownedOstTracks().length > 0;
+      if (stations[i].secret) return !!(GAME.prefs && GAME.prefs.tapeDeck);
+      return true;
+    }
     // On foot, with MUSIC: OFF or muted, the radio is a clock with nothing on
     // the end of it — but a clock that built its ~60 voices a second anyway.
     // A step nobody can hear is still counted, so the beat is where it would
@@ -409,12 +466,16 @@ GAME.audio = (function () {
     function retune(i) {
       current = i;
       step = 0;
+      ostLastToast = '';
       if (ctx) nextTime = ctx.currentTime + 0.08;
+      syncOst();
       return nameOf(current);
     }
     function schedule() {
+      syncOst();
       if (!ctx || !playing || ctx.state !== 'running') return;
       var s = stations[current] || stations[0];
+      if (s.ost) { nextTime = ctx.currentTime + 0.1; return; }
       var spb = 60 / s.bpm / 4;
       var quiet = radioSilent() || current === OFF;
       while (nextTime < ctx.currentTime + 0.25) {
@@ -504,7 +565,9 @@ GAME.audio = (function () {
         radioVol = v;
         radioBus.gain.setTargetAtTime(v, ctx.currentTime, 0.3);
         talkBus.gain.setTargetAtTime(v, ctx.currentTime, 0.3);
-      }
+        syncOst();
+      },
+      syncOst: syncOst
     };
   })();
 
@@ -593,19 +656,23 @@ GAME.audio = (function () {
       return an;
     },
     radio: radio,
+    radioNext: function () { return radio.switchStation(1); },
     titleMusic: function (on) { if (on) title.start(); else title.stop(); },
     get titleMusicOn() { return title.on; },
     // freeze all audio (pause / tab backgrounded); resume brings it back
     suspend: function () {
       if (ctx && ctx.state === 'running') { engineBus.gain.value = 0; try { ctx.suspend(); } catch (e) { } }
+      radio.syncOst(true);
     },
     resume: function () {
       if (ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { } }
+      setTimeout(function () { radio.syncOst(); }, 60);
     },
     get muted() { return muted; },
     toggleMute: function () {
       muted = !muted;
       if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.8, ctx.currentTime, 0.05);
+      radio.syncOst();
       return muted;
     },
     // music and effects each have their own tap, independent of the master
@@ -614,6 +681,7 @@ GAME.audio = (function () {
     setMusicOn: function (v) {
       musicOn = !!v;
       if (ctx && musicSwitch) musicSwitch.gain.setTargetAtTime(musicOn ? 1 : 0, ctx.currentTime, 0.05);
+      radio.syncOst();
       return musicOn;
     },
     rain: rainLevel,

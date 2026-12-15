@@ -542,7 +542,10 @@ function jobKey() { return promptOnPad() ? 'X' : 'J (or JOB)'; }
 function sitIn(car) {
   var P = GAME.player;
   P.mantle = null;
+  P.roofCar = null;
+  P.entering = null;
   stopSwim();
+  P.pos.copy(car.pos);
   car.controls = { throttle: 0, steer: 0, handbrake: false };
   P.inCar = true;
   P.car = car;
@@ -634,8 +637,16 @@ function forceExitCar(silent) {
   car.keep = true;
   P.car = null;
   P.onBike = false;
+  P.roofCar = null;
+  P.mantle = null;
+  P.entering = null;
+  P.exitGraceT = 0.4;
   resetRiderPose();
-  P.mesh.visible = true;
+  if (P.mesh) {
+    P.mesh.position.copy(P.pos);
+    P.mesh.rotation.y = P.heading;
+    P.mesh.visible = true;
+  }
   GAME.audio.engineState(false, 0);
   GAME.audio.radio.setVolume(0);
   GAME.audio.skid(0);
@@ -682,14 +693,41 @@ function stepOffBoat(car) {
 // standing on is not a wall to be pushed out of, and the surface lookup so a
 // bridge deck overhead does not lift you onto it.
 function stepOutBeside(car, x, z) {
-  var P = GAME.player;
+  var P = GAME.player, C = GAME.city;
   var atY = car.pos.y;
-  var rp = GAME.resolveCircle(x, z, 0.45, atY);
-  var standY = GAME.city.surfaceY(rp.x, rp.z, atY);
-  P.pos.set(rp.x, standY, rp.z);
+  var sp = car.spec || {};
+  var sideOff = Math.max(2.1, (sp.w || 2.0) * 0.5 + 0.85);
+  var endOff = Math.max(2.6, (sp.l || 4.2) * 0.5 + 1.0);
+  var h = car.heading || 0;
+  // Try driver left, passenger right, behind, and ahead — pick first dry & unobstructed spot near the car
+  var cands = [
+    { x: x, z: z },
+    { x: car.pos.x + Math.sin(h + Math.PI / 2) * sideOff, z: car.pos.z + Math.cos(h + Math.PI / 2) * sideOff },
+    { x: car.pos.x - Math.sin(h) * endOff, z: car.pos.z - Math.cos(h) * endOff },
+    { x: car.pos.x + Math.sin(h) * endOff, z: car.pos.z + Math.cos(h) * endOff }
+  ];
+  var best = null, bestScore = 1e9;
+  for (var i = 0; i < cands.length; i++) {
+    var cd = cands[i];
+    var rp = GAME.resolveCircle(cd.x, cd.z, 0.45, atY);
+    var pushDist = Math.hypot(rp.x - cd.x, rp.z - cd.z);
+    var carDist = Math.hypot(rp.x - car.pos.x, rp.z - car.pos.z);
+    if (!isFinite(rp.x) || !isFinite(rp.z) || carDist > 7.5) continue;
+    var sy = C.surfaceY(rp.x, rp.z, atY);
+    var wet = C.isInWater(rp.x, rp.z, Math.max(atY, sy));
+    // Strongly prefer dry land with minimal solid push, keeping original driver side as tie-breaker
+    var score = (wet ? 100 : 0) + pushDist * 10 + i * 0.5;
+    if (score < bestScore) { bestScore = score; best = { x: rp.x, z: rp.z, y: sy }; }
+    if (!wet && pushDist < 0.25) break;
+  }
+  if (!best) {
+    var fbY = C.surfaceY(car.pos.x, car.pos.z, atY);
+    best = { x: car.pos.x, z: car.pos.z, y: fbY };
+  }
+  P.pos.set(best.x, best.y, best.z);
   P.velY = 0;
   P.airborne = false;
-  if (atY > standY + 0.3) {
+  if (atY > best.y + 0.3) {
     P.pos.y = atY;
     P.airborne = true;
     // still rising off the lip, you carry on up for a moment before you drop
@@ -734,18 +772,26 @@ GAME.ejectBike = function (impact) {
 // stops serving (shops.js asks GAME.drunk.cutOff).
 var BOOZE_FADE = 1 / 45, BOOZE_MAX = 8;
 var booze = 0, drunkPainted = false;
+var needVomit = false, vomitWarned = false, vomitDelay = 0, vomitTimer = 0;
+var vomitParts = [], vomitPuddles = [];
 function drunkLevel() { return U.clamp((booze - 2) / 4, 0, 1); }
 GAME.drunk = {
   get booze() { return booze; },
   get level() { return drunkLevel(); },
   get cutOff() { return booze >= BOOZE_MAX - 1; },
+  get vomiting() { return vomitTimer > 0; },
   // a drink's strength in drinks; says how far gone you were and are
   drink: function (n) {
     var before = drunkLevel();
     booze = Math.min(BOOZE_MAX, booze + n);
+    if (booze >= BOOZE_MAX - 1.5) {
+      needVomit = true;
+      vomitWarned = false;
+      vomitDelay = 1.4;
+    }
     return { before: before, after: drunkLevel() };
   },
-  sober: function () { booze = 0; paintDrunk(0); }
+  sober: function () { booze = 0; needVomit = false; vomitWarned = false; vomitTimer = 0; paintDrunk(0); }
 };
 // the colours run (a CSS filter on the canvas: the HUD stays readable, and a
 // photo is taken from the frame as drawn, sober)
@@ -762,14 +808,111 @@ function paintDrunk(lv) {
   drunkPainted = true;
 }
 var drunkSaid = 0;
+var vomitDropGeo = null, vomitDropMat = null, vomitPuddleMat = null;
+function spawnVomitBurst(P) {
+  if (!GAME.scene) return;
+  if (!vomitDropGeo) {
+    vomitDropGeo = new THREE.SphereGeometry(0.055, 6, 5);
+    vomitDropMat = new THREE.MeshLambertMaterial({ color: 0x8ea63b });
+    vomitPuddleMat = new THREE.MeshBasicMaterial({ color: 0x7b9430, transparent: true, opacity: 0.78, depthWrite: false });
+  }
+  var hx = Math.sin(P.heading), hz = Math.cos(P.heading);
+  for (var i = 0; i < 4; i++) {
+    var m = new THREE.Mesh(vomitDropGeo, vomitDropMat);
+    m.position.set(P.pos.x + hx * 0.35 + (Math.random() - 0.5) * 0.1, P.pos.y + 1.25, P.pos.z + hz * 0.35 + (Math.random() - 0.5) * 0.1);
+    GAME.scene.add(m);
+    var spd = 1.6 + Math.random() * 1.4;
+    vomitParts.push({
+      mesh: m,
+      vx: hx * spd + (Math.random() - 0.5) * 0.7,
+      vy: 0.2 + Math.random() * 0.5,
+      vz: hz * spd + (Math.random() - 0.5) * 0.7,
+      life: 0.85
+    });
+  }
+}
+function spawnVomitPuddle(P) {
+  if (!GAME.scene || !vomitPuddleMat) return;
+  var hx = Math.sin(P.heading), hz = Math.cos(P.heading);
+  var px = P.pos.x + hx * 0.95, pz = P.pos.z + hz * 0.95;
+  var gy = (GAME.city && GAME.city.walkY) ? GAME.city.walkY(px, pz) : P.pos.y;
+  var pm = new THREE.Mesh(new THREE.CircleGeometry(0.52, 12), vomitPuddleMat.clone());
+  pm.rotation.x = -Math.PI / 2;
+  pm.position.set(px, gy + 0.03, pz);
+  GAME.scene.add(pm);
+  vomitPuddles.push({ mesh: pm, life: 14 });
+}
+function stepVomitFx(dt) {
+  for (var i = vomitParts.length - 1; i >= 0; i--) {
+    var vp = vomitParts[i];
+    vp.vy -= 9.8 * dt;
+    vp.mesh.position.x += vp.vx * dt;
+    vp.mesh.position.y += vp.vy * dt;
+    vp.mesh.position.z += vp.vz * dt;
+    vp.life -= dt;
+    if (vp.life <= 0 || vp.mesh.position.y < 0.05) {
+      if (vp.mesh.parent) vp.mesh.parent.remove(vp.mesh);
+      vomitParts.splice(i, 1);
+    }
+  }
+  for (var j = vomitPuddles.length - 1; j >= 0; j--) {
+    var pd = vomitPuddles[j];
+    pd.life -= dt;
+    if (pd.life < 3) pd.mesh.material.opacity = Math.max(0, (pd.life / 3) * 0.78);
+    if (pd.life <= 0) {
+      if (pd.mesh.parent) pd.mesh.parent.remove(pd.mesh);
+      pd.mesh.geometry.dispose();
+      pd.mesh.material.dispose();
+      vomitPuddles.splice(j, 1);
+    }
+  }
+}
 function stepDrunk(dt) {
-  if (GAME.player.state !== 'alive') booze = 0;      // wasted or busted: you come round sober
-  else if (booze > 0) booze = Math.max(0, booze - BOOZE_FADE * dt);
+  var P = GAME.player;
+  stepVomitFx(dt);
+  if (P.state !== 'alive') {
+    booze = 0; needVomit = false; vomitWarned = false; vomitTimer = 0;
+  } else if (booze > 0) {
+    booze = Math.max(0, booze - BOOZE_FADE * dt);
+  }
   var lv = drunkLevel();
   paintDrunk(lv);
-  // said once as it takes hold, and once as it lets go
-  if (lv > 0 && !drunkSaid) { drunkSaid = 1; GAME.hud.message('One too many — the night has started to swim.', 3); }
-  else if (lv === 0 && drunkSaid) { drunkSaid = 0; if (GAME.player.state === 'alive') GAME.hud.message('Your head clears.', 2.5); }
+  if (lv > 0 && !drunkSaid) { drunkSaid = 1; GAME.hud.message('Kebanyakan minum — pandangan mulai bergoyang.', 3); }
+  else if (lv === 0 && drunkSaid) { drunkSaid = 0; if (P.state === 'alive') GAME.hud.message('Kepalamu mulai sadar kembali.', 2.5); }
+
+  // Outdoor-only vomit mechanic after drinking too much at the bar
+  var indoors = !!(P.interior || (GAME.interiors && GAME.interiors.sheltered && GAME.interiors.sheltered()));
+  if (needVomit && P.state === 'alive') {
+    if (indoors) {
+      if (!vomitWarned) {
+        vomitWarned = true;
+        GAME.hud.message('🤢 Perutmu mual berat — tahan dulu, segera keluar ke udara terbuka!', 3.2);
+      }
+      vomitDelay = 1.4;
+    } else if (!P.inCar) {
+      vomitDelay -= dt;
+      if (vomitDelay <= 0) {
+        needVomit = false;
+        vomitTimer = 2.2;
+        booze = Math.max(0, booze - 3.2);
+        GAME.cameraShake = Math.max(GAME.cameraShake || 0, 0.28);
+        GAME.hud.message('🤮 Hueeek... kebanyakan minum di bar! Kepala terasa lebih enteng.', 3.5);
+        spawnVomitBurst(P);
+        spawnVomitPuddle(P);
+      }
+    }
+  }
+  if (vomitTimer > 0 && P.state === 'alive' && !P.inCar) {
+    vomitTimer = Math.max(0, vomitTimer - dt);
+    P.moveSpeed = 0;
+    if (Math.random() < dt * 11) spawnVomitBurst(P);
+    var j = P.mesh && P.mesh.userData && P.mesh.userData.joints;
+    if (j && j.torso && j.head) {
+      var bend = vomitTimer > 0.25 ? 0.58 + 0.08 * Math.sin(GAME.time * 16) : 0;
+      j.torso.rotation.x = bend;
+      j.head.rotation.x = bend * 0.55;
+    }
+  }
 }
 
 GAME.updatePlayer = function (dt) {
@@ -795,6 +938,7 @@ GAME.updatePlayer = function (dt) {
     return;
   }
 
+  if (P.exitGraceT > 0) P.exitGraceT = Math.max(0, P.exitGraceT - dt);
   if (P.spawnShieldT > 0) {
     P.spawnShieldT -= dt;
     if (P.mesh && !GAME.avatarHiddenInCar(P)) P.mesh.visible = (Math.floor(P.spawnShieldT * 12) % 2 === 0);
@@ -1560,6 +1704,8 @@ function updateDriving(dt) {
   // hopped the barrier onto the bridge deck is not a loophole); a boat keeps
   // to the sea's own edges (vehicles.js, stepBoat)
   if (GAME.aircraft && !car.spec.boat) GAME.aircraft.enforceAirspace(car.pos);
+  // Keep P.pos synced to vehicle position while driving so no module ever reads stale coordinates
+  P.pos.copy(car.pos);
   hornAndSiren(car, dt, T);
   var c = car.controls;
   if (GAME.autopilot) {
@@ -2112,10 +2258,10 @@ function updateCamera(dt) {
   if (P.inCar && P.car && !overlay && !(GAME.prefs && GAME.prefs.noShake)) {
     var sp = P.car.spec;
     if (!sp.heli && !sp.plane && !sp.bike && !sp.rc) {
-      wantRoll = U.clamp((P.car.mesh && P.car.mesh.rotation.z) || 0, -0.14, 0.14) * 0.32;
+      wantRoll = U.clamp((P.car.mesh && P.car.mesh.rotation.z) || 0, -0.05, 0.05) * 0.12;
     }
   }
-  cam.rollSmooth = cam.rollSmooth === undefined ? wantRoll : U.damp(cam.rollSmooth, wantRoll, 4.5, dt);
+  cam.rollSmooth = cam.rollSmooth === undefined ? wantRoll : U.damp(cam.rollSmooth, wantRoll, 8.0, dt);
   if (Math.abs(cam.rollSmooth) > 0.0005) GAME.cameraObj.rotateZ(cam.rollSmooth);
   // one too many: the picture leans and drifts (not with SHAKE: OFF — the
   // colours still run, but nothing moves that you did not move)
