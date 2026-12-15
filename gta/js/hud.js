@@ -923,6 +923,21 @@ GAME.hud = (function () {
     // tick in it, one still to do a solid dot; each named once there is room
     var mb = GAME.missions.getBlips();
     var named = mapZoom >= 1.5 || cv.width >= 700;
+    // The active job starts on a business's doorstep, so the business label
+    // and the mission label end up on the same line of pixels. When they
+    // collide, the business keeps its badge (so you still find the place)
+    // but gives up its name — the job is what the player is reading.
+    var jobX = null, jobZ = null;
+    for (var mj = 0; mj < mb.length; mj++) {
+      if (mb[mj].kind === 'main' && (mb[mj].state || 'open') === 'next') {
+        jobX = mb[mj].x; jobZ = mb[mj].z; break;
+      }
+    }
+    function nameBlocked(bx2, bz2) {
+      if (jobX === null) return false;
+      var dx = bx2 - jobX, dz = bz2 - jobZ;
+      return dx * dx + dz * dz < 26 * 26;
+    }
     for (var i = 0; i < mb.length; i++) {
       if (mb[i].kind && !catVis(mb[i].kind)) continue;
       var bx = w2mx(mb[i].x), by = w2my(mb[i].z);
@@ -986,20 +1001,13 @@ GAME.hud = (function () {
         }
       }
       var mState = mb[i].kind === 'main' ? (mb[i].state || 'open') : null;
-      var mNext = mState === 'next';
-      // The next job always gets its act tag — that is the one marker the
-      // player is actually aiming for. Locked ones stay quiet at city zoom
-      // and only earn a full name once the map is zoomed in.
-      var showM = mb[i].kind === 'main' && (mNext || mapZoom >= 1.5 || cv.width >= 700);
-      if (named && mb[i].name && showM !== false && (mb[i].kind !== 'main' || showM)) {
-        var isM = mb[i].kind === 'main';
-        // At city zoom an act tag is enough; full mission names used to lie
-        // across half the map and bury the shop labels underneath them.
-        var text = isM ? ('★ A' + (mb[i].act || '?') + (mapZoom >= 1.5 ? ' · ' + mb[i].name : '')) : mb[i].name;
-        var textCol = isM ? (mState === 'locked' ? 'rgba(196,170,105,.75)'
-          : mState === 'done' ? 'rgba(160,176,200,.65)' : '#ffe14f')
-          : mb[i].done ? 'rgba(207,230,255,.6)' : mb[i].color;
-        label(text, bx + (isM ? 13 : 8), by, textCol, isM ? (mNext ? 13 : 11) : 10);
+      // The main mission's name is drawn in the last pass, above the shop
+      // labels — a mission starts where a business stands, so a label beside
+      // the ring would sit right on top of that business's own name.
+      if (mb[i].kind === 'main') continue;
+      if (named && mb[i].name) {
+        var textCol = mb[i].done ? 'rgba(207,230,255,.6)' : mb[i].color;
+        label(mb[i].name, bx + 8, by, textCol, 10);
       }
     }
     // labelled POI badges
@@ -1034,7 +1042,9 @@ GAME.hud = (function () {
         g.font = 'bold 11px Arial, sans-serif';
         g.textAlign = 'center'; g.textBaseline = 'middle';
         g.fillText(pb.label || '🍕', px, py + 1);
-        label(pb.name, px + 14, py, pb.color, 11);
+        // An outlet right under the active job keeps its badge but drops its
+        // name — the job's own label is what the player is reading there.
+        if (!nameBlocked(pb.x, pb.z)) label(pb.name, px + 14, py, pb.color, 11);
       });
     }
     // Aquatics (Shipwreck & Sunken Treasure Reefs)
@@ -1066,7 +1076,7 @@ GAME.hud = (function () {
         g.font = 'bold 11px Arial, sans-serif';
         g.textAlign = 'center'; g.textBaseline = 'middle';
         g.fillText(s.label, sx, sy);
-        label(s.name, sx + 14, sy, s.color, 11);
+        if (!nameBlocked(s.x, s.z)) label(s.name, sx + 14, sy, s.color, 11);
         return;
       }
       if (!s.home) { badge(s.x, s.z, s.color, s.label); return; }
@@ -1144,6 +1154,26 @@ GAME.hud = (function () {
         g.fillStyle = '#3a2a00';
         g.fillText('A' + (mb[mi].act || '?'), mx, my);
         g.restore();
+        // and its name, above the ring: the shop this mission starts from
+        // has a label of its own along the same line, so the name gets a
+        // dark plate of its own and sits clear of the ring. The ring can be
+        // on the very edge of the map, so the name slides inwards rather
+        // than running off the canvas.
+        var mName = mb[mi].name || '';
+        g.font = '800 11px "Segoe UI", Arial, sans-serif';
+        var mW = g.measureText(mName).width;
+        var lx = mx - mW / 2;
+        if (lx < 4) lx = 4;
+        else if (lx + mW > cv.width - 4) lx = cv.width - 4 - mW;
+        g.textAlign = 'left'; g.textBaseline = 'bottom';
+        var lty = my - 21;
+        if (lty < 13) lty = my + 27;      // near the top edge: drop below
+        g.fillStyle = 'rgba(10,6,20,.78)';
+        g.fillRect(lx - 4, lty - 12, mW + 8, 14);
+        g.lineWidth = 3.5; g.strokeStyle = 'rgba(8,4,18,.92)';
+        g.strokeText(mName, lx, lty);
+        g.fillStyle = '#ffe14f';
+        g.fillText(mName, lx, lty);
       }
     }
     // player arrow

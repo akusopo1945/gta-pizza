@@ -560,7 +560,7 @@ GAME.missions = (function () {
     if (k !== hintK || o !== hintO || n !== hintN) {
       hintK = k; hintO = o; hintN = n;
       hintText = k === 1 ? typeLabel(o) + ' · ' + o.name + HINT_NOTES[n]
-        : k === 3 ? 'MISI TERKUNCI · ' + o.name + ' — selesaikan misi utama sebelumnya dulu'
+        : k === 3 ? 'BELUM WAKTUNYA — bukan sekarang'
         : 'BENGKEL CAT · Rp 100.000 — perbaiki kendaraan; cat baru hilangkan hingga 2 bintang polisi' + (n ? '' : '   —   masuk untuk cat');
     }
     return hintText;
@@ -3308,17 +3308,7 @@ GAME.missions = (function () {
     objectiveText: objectiveText,
     getRoutePoints: function () {
       // (a stranger's favour has its own way there: strangers.js)
-      if (!active) {
-        var other = (GAME.strangers && GAME.strangers.route()) || (GAME.heist ? GAME.heist.route() : null);
-        if (other) return other;
-        // With no job running, the map still leads to Lola's next main job.
-        // A manual waypoint is drawn by hud.js on its own layer, so the two
-        // do not fight for the same line.
-        var n = nextMain();
-        if (!n || !n.start || (GAME.onJob && GAME.onJob())) return null;
-        var P = GAME.player;
-        return roadRoute(P.pos.x, P.pos.z, n.start.x, n.start.z);
-      }
+      if (!active) return (GAME.strangers && GAME.strangers.route()) || (GAME.heist ? GAME.heist.route() : null);
       if (active.state === 'fade' || active.state === 'countdown') return null;
       if (active.stage) return active.courierRoute || null;
       if (active.def.type === 'race') return active.raceRoute || active.def.cps.slice(active.cpIndex);
@@ -3327,17 +3317,12 @@ GAME.missions = (function () {
     },
     // the immediate target marker (checkpoint / stop / pickup / drop-off)
     getObjectivePoint: function () {
-      if (!active) {
-        var other = (GAME.strangers && GAME.strangers.target()) || (GAME.heist ? GAME.heist.target() : null);
-        if (other) return other;
-        var n = nextMain();
-        return n && n.start ? [n.start.x, n.start.z] : null;
-      }
+      if (!active) return (GAME.strangers && GAME.strangers.target()) || (GAME.heist ? GAME.heist.target() : null);
       if (active.state === 'fade' || active.state === 'countdown') return null;
       return currentCp();
     },
-    // headless map guard: every main mission must have a blip, with exactly
-    // one forward objective and the rest typed as done/open/locked
+    // headless map guard: with a fresh save one gold marker points at the
+    // next main job and nothing else — the map is a map, not a checklist
     testMapObjectives: function () {
       var B = GAME.missions.getBlips().filter(function (b) { return b.kind === 'main'; });
       var n = nextMain();
@@ -3362,16 +3347,13 @@ GAME.missions = (function () {
           var d = markers[i].def;
           if (!d.start || typeof d.start.x !== 'number') continue;
           if (d.isMain) {
-            // Lola's whole chain stays on the map. A locked ring is a promise,
-            // not a missing marker; only the next open one pulses.
-            var doneMain = isDone(d);
-            var state = doneMain ? 'done' : (d === next ? 'next' : (defAvailable(d) ? 'open' : 'locked'));
-            var mainCol = state === 'done' ? '#7f8fa8' : state === 'locked' ? '#a08a52'
-              : state === 'next' ? '#ffd700' : '#d8b24a';
-            // The next job is the loud one; the locked ones are quiet but big
-            // enough to be spotted while scrolling the map.
-            var mainSz = state === 'next' ? 13 : state === 'locked' ? 8 : state === 'done' ? 7 : 10;
-            putBlip(d.start.x, d.start.z, mainCol, mainSz, 'main', d.name, doneMain,
+            // One gold marker, not eleven. GTA hands you the job you are
+            // actually doing and leaves the rest of the city to you: locked
+            // and finished jobs stay off the map, so exploring still finds
+            // them and the map never turns into a checklist.
+            if (isDone(d) || d !== next) continue;
+            var state = 'next';
+            putBlip(d.start.x, d.start.z, '#ffd700', 13, 'main', d.name, false,
               { id: d.id, state: state, act: d.act || 0 });
             continue;
           }

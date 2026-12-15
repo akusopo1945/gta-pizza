@@ -280,11 +280,13 @@ All devices feed the same action codes (`KeyW`, `KeyF`, `Space`, …):
 
 ## 11. Mission Markers on the Map
 
-- **Every main mission stays on the map.** `missions.js` used to hide any job whose prerequisite was unfinished, so a fresh save showed one gold ring and ten missing ones. `getBlips()` now emits all eleven main jobs with a state: `next` (the one you can walk into), `open`, `locked` (prerequisite unmet) or `done`.
-- **`nextMain()`** is the story's forward edge — the first unfinished main job that `defAvailable()` accepts. It drives the permanent objective fallback: with no job running, `getObjectivePoint()` and `getRoutePoints()` still point at it, so the map is never blank.
-- **Locked rings are promises, not gaps.** In the world they turn dull bronze (`0x8a7340`) instead of disappearing, and standing near one says *"MISI TERKUNCI · … — selesaikan misi utama sebelumnya dulu"*. They still cannot be started.
+- **One gold marker, not a checklist.** `missions.js` used to hide any job whose prerequisite was unfinished, so a fresh save showed a single gold ring and ten missing ones. The first fix put all eleven on the map — which turned the map into a task list and killed the sense of a city to wander. The rule now: the map and the radar carry **only the one main job you can actually walk into**, drawn as a single pulsing gold ring with its act badge (`★ A1`). Locked and finished jobs are not on the map at all.
+- **`nextMain()`** is the story's forward edge — the first unfinished main job that `defAvailable()` accepts. When it advances, the marker moves; when the story is over, the map carries no main marker at all.
+- **No permanent route.** `getObjectivePoint()` and `getRoutePoints()` deliberately do *not* fall back to the next main job. A line drawn to every objective would be a leash; the player is expected to navigate. Asking Lola on the pager (`lola.js` → *"Tandai di peta saya"*) is how you request a route.
+- **Locked rings are still in the world.** They turn dull bronze (`0x8a7340`) instead of disappearing, so a player who wanders finds them, and standing near one says only *"BELUM WAKTUNYA — bukan sekarang"*. They cannot be started, and they are never named.
 - **The map is a pause screen**, so `GAME.frame` stops while it is open. `hud.js` runs a small `requestAnimationFrame` loop of its own (`startMapLoop`, ~15 fps) and pulses every marker from wall-clock `uiT()` rather than `GAME.time`, which would otherwise freeze mid-beat.
-- **`testMapObjectives()`** is the regression guard: a fresh save must report `main: 11`, `blips: 11`, one `next` and ten `locked`.
+- **`testMapObjectives()`** is the regression guard: a fresh save must report `main: 11`, `blips: 1` and one `next`.
+- **Labels yield to the job.** A main job starts on a business's doorstep, so the business name and the mission name land on the same pixels. The mission name is drawn in a last pass, on its own dark plate above the ring, and `nameBlocked()` suppresses the name of any outlet or landmark within 26 m of the active ring — the badge stays, so the place is still findable.
 
 ---
 
