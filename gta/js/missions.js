@@ -507,10 +507,15 @@ GAME.missions = (function () {
   var blipList = [], blipPool = [], blipN = 0;
   // `name` and `done` are for the big map: a mission marker is labelled, and
   // one you have beaten is drawn as such rather than like a new one
-  function putBlip(x, z, color, size, kind, name, done) {
+  function putBlip(x, z, color, size, kind, name, done, meta) {
     var b = blipPool[blipN] || (blipPool[blipN] = {});
     b.x = x; b.z = z; b.color = color; b.size = size; b.kind = kind;
     b.name = name || ''; b.done = !!done;
+    // Map state is a separate channel from "done": a mission can be locked
+    // behind its prereq, open and waiting, or the next guided objective.
+    b.id = meta && meta.id ? meta.id : null;
+    b.state = meta && meta.state ? meta.state : (done ? 'done' : 'open');
+    b.act = meta && meta.act ? meta.act : 0;
     blipList[blipN++] = b;
   }
   var TYPE_LABEL = { race: 'BALAPAN LIAR', courier: 'PENGANTARAN PIZZA', rampage: 'RUSUH JALANAN', takedown: 'BURONAN TAKEDOWN' };
@@ -519,6 +524,15 @@ GAME.missions = (function () {
     if (!idOrDef) return false;
     var id = typeof idOrDef === 'string' ? idOrDef : idOrDef.id;
     return !!(GAME.bests && GAME.bests[id] !== undefined);
+  }
+  // The story's forward edge. Sequential unlocks mean the next unfinished
+  // main job is also the only one currently open; later ones stay on the map
+  // as locked promises instead of vanishing from it.
+  function nextMain() {
+    for (var i = 0; i < DEFS.length; i++) {
+      if (DEFS[i].isMain && !isDone(DEFS[i]) && defAvailable(DEFS[i])) return DEFS[i];
+    }
+    return null;
   }
 
   function typeLabel(d) {
@@ -546,6 +560,7 @@ GAME.missions = (function () {
     if (k !== hintK || o !== hintO || n !== hintN) {
       hintK = k; hintO = o; hintN = n;
       hintText = k === 1 ? typeLabel(o) + ' · ' + o.name + HINT_NOTES[n]
+        : k === 3 ? 'MISI TERKUNCI · ' + o.name + ' — selesaikan misi utama sebelumnya dulu'
         : 'BENGKEL CAT · Rp 100.000 — perbaiki kendaraan; cat baru hilangkan hingga 2 bintang polisi' + (n ? '' : '   —   masuk untuk cat');
     }
     return hintText;
@@ -587,7 +602,7 @@ GAME.missions = (function () {
       var mesh = makeMarkerMesh(col, d.boat ? 3.4 : (d.isMain ? 2.8 : 2.2), d.isMain);
       mesh.position.set(d.start.x, markerFloor(d, d.start.x, d.start.z) + 1.7, d.start.z);
       GAME.scene.add(mesh);
-      markers.push({ def: d, mesh: mesh });
+      markers.push({ def: d, mesh: mesh, baseColor: col });
     }
     cpMarker = makeMarkerMesh(0xffe14f, 3.2);
     cpMarker.visible = false;
@@ -2795,11 +2810,21 @@ GAME.missions = (function () {
     for (var i = 0; i < markers.length; i++) {
       if (markers[i].mesh.visible) {
         var d = markers[i].def;
+        var mat = markers[i].mesh.material;
+        if (!defAvailable(d)) {
+          // A locked ring is still a promise on the street, not a missing
+          // marker. Keep it quiet and dull; the start gate below ignores it.
+          mat.color.setHex(0x8a7340);
+          mat.opacity = 0.16 + 0.05 * Math.sin(t * 1.5 + i);
+          markers[i].mesh.rotation.y += dt * 0.25;
+          continue;
+        }
+        mat.color.setHex(markers[i].baseColor);
         var done = isDone(d);
         if (done) {
-          markers[i].mesh.material.opacity = 0.22 + 0.08 * Math.sin(t * 2 + i);
+          mat.opacity = 0.22 + 0.08 * Math.sin(t * 2 + i);
         } else {
-          markers[i].mesh.material.opacity = (d.isMain ? 0.65 : 0.45) + 0.2 * Math.sin(t * 3.5 + i);
+          mat.opacity = (d.isMain ? 0.65 : 0.45) + 0.2 * Math.sin(t * 3.5 + i);
         }
         markers[i].mesh.rotation.y += dt * 0.6;
       }
@@ -2857,8 +2882,17 @@ GAME.missions = (function () {
       var hk = 0, ho = null, hd = 0, hn = 0;
       for (var m = 0; m < markers.length; m++) {
         var d = markers[m].def;
-        if (!defAvailable(d)) { markers[m].mesh.visible = false; continue; }
+        var available = defAvailable(d);
         markers[m].mesh.visible = true;
+        if (!available) {
+          // A locked ring is visible on the street, so it owes the player an
+          // explanation. It still cannot be started — only the hint changes.
+          if (d.isMain && d.start && typeof d.start.x === 'number') {
+            var ld = U.dist2(px, pz, d.start.x, d.start.z);
+            if (ld < 16 * 16 && (!hk || ld < hd)) { hk = 3; ho = d; hd = ld; hn = 0; }
+          }
+          continue;
+        }
         // races and courier deliveries need a vehicle; rampages can start on foot
         var need = d.type === 'race' || d.type === 'courier' || d.type === 'takedown';
         var air = P.car && (P.car.spec.heli || P.car.spec.plane);
@@ -3274,7 +3308,17 @@ GAME.missions = (function () {
     objectiveText: objectiveText,
     getRoutePoints: function () {
       // (a stranger's favour has its own way there: strangers.js)
-      if (!active) return (GAME.strangers && GAME.strangers.route()) || (GAME.heist ? GAME.heist.route() : null);
+      if (!active) {
+        var other = (GAME.strangers && GAME.strangers.route()) || (GAME.heist ? GAME.heist.route() : null);
+        if (other) return other;
+        // With no job running, the map still leads to Lola's next main job.
+        // A manual waypoint is drawn by hud.js on its own layer, so the two
+        // do not fight for the same line.
+        var n = nextMain();
+        if (!n || !n.start || (GAME.onJob && GAME.onJob())) return null;
+        var P = GAME.player;
+        return roadRoute(P.pos.x, P.pos.z, n.start.x, n.start.z);
+      }
       if (active.state === 'fade' || active.state === 'countdown') return null;
       if (active.stage) return active.courierRoute || null;
       if (active.def.type === 'race') return active.raceRoute || active.def.cps.slice(active.cpIndex);
@@ -3283,9 +3327,28 @@ GAME.missions = (function () {
     },
     // the immediate target marker (checkpoint / stop / pickup / drop-off)
     getObjectivePoint: function () {
-      if (!active) return (GAME.strangers && GAME.strangers.target()) || (GAME.heist ? GAME.heist.target() : null);
+      if (!active) {
+        var other = (GAME.strangers && GAME.strangers.target()) || (GAME.heist ? GAME.heist.target() : null);
+        if (other) return other;
+        var n = nextMain();
+        return n && n.start ? [n.start.x, n.start.z] : null;
+      }
       if (active.state === 'fade' || active.state === 'countdown') return null;
       return currentCp();
+    },
+    // headless map guard: every main mission must have a blip, with exactly
+    // one forward objective and the rest typed as done/open/locked
+    testMapObjectives: function () {
+      var B = GAME.missions.getBlips().filter(function (b) { return b.kind === 'main'; });
+      var n = nextMain();
+      return {
+        main: DEFS.filter(function (d) { return d.isMain; }).length,
+        blips: B.length,
+        next: n ? n.id : null,
+        done: B.filter(function (b) { return b.state === 'done'; }).length,
+        open: B.filter(function (b) { return b.state === 'open'; }).length,
+        locked: B.filter(function (b) { return b.state === 'locked'; }).length
+      };
     },
     getBlips: function () {
       // `kind` keys each blip to its legend entry, so the map legend can
@@ -3294,16 +3357,31 @@ GAME.missions = (function () {
       var rs = GAME.city.pois.resprays;
       for (var r = 0; r < rs.length; r++) putBlip(rs[r].door.x, rs[r].door.z, '#c86bff', 4, 'respray');
       if (!active) {
-        // (and not while a favour, a part of the big score or the toy race
-        // is on: the other jobs keep off the radar as off the street)
-        for (var i = 0; i < markers.length && !GAME.onJob(); i++) {
+        var next = nextMain(), onJob = GAME.onJob && GAME.onJob();
+        for (var i = 0; i < markers.length; i++) {
           var d = markers[i].def;
-          if (!defAvailable(d)) continue;
+          if (!d.start || typeof d.start.x !== 'number') continue;
+          if (d.isMain) {
+            // Lola's whole chain stays on the map. A locked ring is a promise,
+            // not a missing marker; only the next open one pulses.
+            var doneMain = isDone(d);
+            var state = doneMain ? 'done' : (d === next ? 'next' : (defAvailable(d) ? 'open' : 'locked'));
+            var mainCol = state === 'done' ? '#7f8fa8' : state === 'locked' ? '#a08a52'
+              : state === 'next' ? '#ffd700' : '#d8b24a';
+            // The next job is the loud one; the locked ones are quiet but big
+            // enough to be spotted while scrolling the map.
+            var mainSz = state === 'next' ? 13 : state === 'locked' ? 8 : state === 'done' ? 7 : 10;
+            putBlip(d.start.x, d.start.z, mainCol, mainSz, 'main', d.name, doneMain,
+              { id: d.id, state: state, act: d.act || 0 });
+            continue;
+          }
+          // Side jobs still keep off the radar while a favour or a score is on.
+          if (onJob || !defAvailable(d)) continue;
           var done = isDone(d);
-          var kind = d.isMain ? 'main' : (d.type === 'race' ? 'race' : d.type === 'courier' ? 'courier' : d.type === 'takedown' ? 'takedown' : 'rampage');
-          var col = done ? 'rgba(210,225,255,0.7)' : (d.isMain ? '#ffd700' : MARKER_HEX[d.type]);
-          var sz = d.isMain ? (done ? 5 : 7) : (done ? 3 : 4);
-          if (d.start && typeof d.start.x === "number") putBlip(d.start.x, d.start.z, col, sz, kind, d.name, done);
+          var kind = d.type === 'race' ? 'race' : d.type === 'courier' ? 'courier' : d.type === 'takedown' ? 'takedown' : 'rampage';
+          var col = done ? 'rgba(210,225,255,0.7)' : MARKER_HEX[d.type];
+          var sz = done ? 3 : 4;
+          putBlip(d.start.x, d.start.z, col, sz, kind, d.name, done, { id: d.id });
         }
       } else {
         // every waiting fare/patient shows on the map, not just the nearest

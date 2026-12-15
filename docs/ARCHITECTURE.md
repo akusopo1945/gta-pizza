@@ -278,7 +278,17 @@ All devices feed the same action codes (`KeyW`, `KeyF`, `Space`, …):
 
 ---
 
-## 11. Performance & Quality
+## 11. Mission Markers on the Map
+
+- **Every main mission stays on the map.** `missions.js` used to hide any job whose prerequisite was unfinished, so a fresh save showed one gold ring and ten missing ones. `getBlips()` now emits all eleven main jobs with a state: `next` (the one you can walk into), `open`, `locked` (prerequisite unmet) or `done`.
+- **`nextMain()`** is the story's forward edge — the first unfinished main job that `defAvailable()` accepts. It drives the permanent objective fallback: with no job running, `getObjectivePoint()` and `getRoutePoints()` still point at it, so the map is never blank.
+- **Locked rings are promises, not gaps.** In the world they turn dull bronze (`0x8a7340`) instead of disappearing, and standing near one says *"MISI TERKUNCI · … — selesaikan misi utama sebelumnya dulu"*. They still cannot be started.
+- **The map is a pause screen**, so `GAME.frame` stops while it is open. `hud.js` runs a small `requestAnimationFrame` loop of its own (`startMapLoop`, ~15 fps) and pulses every marker from wall-clock `uiT()` rather than `GAME.time`, which would otherwise freeze mid-beat.
+- **`testMapObjectives()`** is the regression guard: a fresh save must report `main: 11`, `blips: 11`, one `next` and ten `locked`.
+
+---
+
+## 12. Performance & Quality
 
 - **Quality tiers** (`main.js` `QUALITY`): `high` (res 1.0, fog 1.0, crowd 1.0, far 500), `medium` (0.8 / 0.85 / 0.75 / 340), `low` (0.55 / 0.65 / 0.45 / 180).
 - **Adaptive crowd budget:** `GAME.perf` tracks frame time and trims traffic/pedestrian budgets before dropping visual quality.
@@ -290,7 +300,7 @@ All devices feed the same action codes (`KeyW`, `KeyF`, `Space`, …):
 
 ---
 
-## 12. Conventions for Contributors
+## 13. Conventions for Contributors
 
 1. **One file = one subsystem.** Attach to `GAME.<name>`; return a public object with getters for state and explicit functions for mutations.
 2. **Read `GAME.prefs` defensively:** `GAME.prefs = GAME.prefs || {}` before writing.

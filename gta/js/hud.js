@@ -741,6 +741,11 @@ GAME.hud = (function () {
   // It zooms now (wheel, pinch, the +/- buttons or keys) and pans by drag;
   // the pan is in canvas pixels at the current zoom, held inside the map.
   var mapScale = 1, mapZoom = 1, mapPanX = 0, mapPanY = 0, MAP_ZOOM_MAX = 5;
+  // The map is a pause screen: GAME.frame stops while it is open, so every
+  // pulse drawn from GAME.time froze solid. Wall-clock time keeps the rings
+  // breathing on the map even though the world behind them is stopped.
+  var uiT0 = (window.performance && performance.now) ? performance.now() : Date.now();
+  function uiT() { return (((window.performance && performance.now) ? performance.now() : Date.now()) - uiT0) / 1000; }
   var mapDragged = false, mapCentreOnYou = false;
   // A cursor for a pad, in world metres. The map was a mouse screen — click
   // to route, wheel to zoom — and a controller could open it and close it
@@ -798,9 +803,28 @@ GAME.hud = (function () {
     mapZoom = z1;
     drawBigMap();
   }
+  // The map is a pause screen: the sim loop stops while it is open, so the
+  // rings, the pulse and the objective beacon had nothing to move them.
+  // A small loop of its own keeps the map alive without waking the world.
+  var mapLoopId = 0, mapLoopLast = 0;
+  function startMapLoop() {
+    if (mapLoopId) return;
+    var step = function (now) {
+      mapLoopId = requestAnimationFrame(step);
+      if (!GAME.mapOpen) { mapLoopId = 0; return; }
+      if (now - mapLoopLast < 66) return;   // ~15 fps is plenty for a pulse
+      mapLoopLast = now;
+      drawBigMap();
+    };
+    mapLoopId = requestAnimationFrame(step);
+  }
+  function stopMapLoop() {
+    if (!mapLoopId) return;
+    cancelAnimationFrame(mapLoopId);
+    mapLoopId = 0;
+  }
   function drawBigMap() {
-    var cv = el.bigmap;
-    // short screens hand more of their height to the legend and buttons —
+    var cv = el.bigmap;    // short screens hand more of their height to the legend and buttons —
     // a map you can see all of beats a bigger map with the CLOSE button
     // pushed off the bottom
     var hFactor = window.innerHeight < 460 ? 0.52 : 0.68;
@@ -871,12 +895,22 @@ GAME.hud = (function () {
         g.strokeStyle = 'rgba(255,96,60,' + U.clamp(0.85 - age / 240, 0.15, 0.85).toFixed(2) + ')';
         g.lineWidth = 2;
         g.beginPath();
-        g.arc(w2mx(hot[hi].x), w2my(hot[hi].z), 11 * mapZoom * (1 + 0.12 * Math.sin(GAME.time * 4 + hi)), 0, Math.PI * 2);
+        g.arc(w2mx(hot[hi].x), w2my(hot[hi].z), 11 * mapZoom * (1 + 0.12 * Math.sin(uiT() * 4 + hi)), 0, Math.PI * 2);
         g.stroke();
       }
     }
     // active mission route
     var mroute = catVis('objective') ? GAME.missions.getRoutePoints() : null;
+    var mobj2 = GAME.missions.getObjectivePoint();
+    if (mobj2) {
+      // the forward objective gets its own pulse even when the route line
+      // is suppressed (at sea, on a job with no path, off the island grid)
+      var op = 6 + 2 * Math.sin(uiT() * 5);
+      g.strokeStyle = 'rgba(255,225,79,.9)'; g.lineWidth = 2;
+      g.beginPath(); g.arc(w2mx(mobj2[0]), w2my(mobj2[1]), op, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#ffe14f';
+      g.beginPath(); g.arc(w2mx(mobj2[0]), w2my(mobj2[1]), 4.2, 0, Math.PI * 2); g.fill();
+    }
     if (mroute && mroute.length) {
       g.strokeStyle = 'rgba(255,138,61,.95)';
       g.lineWidth = ROUTE_W;
@@ -884,13 +918,6 @@ GAME.hud = (function () {
       g.moveTo(w2mx(px), w2my(pz));
       for (var mr = 0; mr < mroute.length; mr++) g.lineTo(w2mx(mroute[mr][0]), w2my(mroute[mr][1]));
       g.stroke();
-      var mobj2 = GAME.missions.getObjectivePoint();
-      if (mobj2) {
-        g.fillStyle = '#ffe14f';
-        g.beginPath();
-        g.arc(w2mx(mobj2[0]), w2my(mobj2[1]), 5, 0, Math.PI * 2);
-        g.fill();
-      }
     }
     // mission / respray blips: a mission you have beaten is a ring with a
     // tick in it, one still to do a solid dot; each named once there is room
@@ -900,13 +927,50 @@ GAME.hud = (function () {
       if (mb[i].kind && !catVis(mb[i].kind)) continue;
       var bx = w2mx(mb[i].x), by = w2my(mb[i].z);
       if (mb[i].kind === 'main') {
-        g.strokeStyle = '#ffd700'; g.lineWidth = 2.6;
-        g.beginPath(); g.arc(bx, by, 7.5, 0, Math.PI * 2); g.stroke();
-        g.fillStyle = mb[i].done ? 'rgba(12,8,22,.9)' : '#fff275';
-        g.beginPath(); g.arc(bx, by, 4.8, 0, Math.PI * 2); g.fill();
-        if (mb[i].done) {
-          g.strokeStyle = '#ffd700'; g.lineWidth = 1.6;
-          g.beginPath(); g.moveTo(bx - 2.4, by + 0.2); g.lineTo(bx - 0.6, by + 2); g.lineTo(bx + 2.6, by - 2.2); g.stroke();
+        var st = mb[i].state || (mb[i].done ? 'done' : 'open');
+        var isNext = st === 'next';
+        var rad = mb[i].size || 9;
+        var ringCol = st === 'locked' ? '#a08a52' : st === 'done' ? '#7f8fa8' : '#ffd700';
+        if (isNext) {
+          // The one job you can actually walk into right now. It has to beat
+          // every shop badge on the street for attention, so it gets a glow,
+          // a wide pulse and a filled core.
+          var pulse = rad + 3 + 3 * Math.sin(uiT() * 4);
+          g.save();
+          g.shadowColor = '#ffd700'; g.shadowBlur = 18;
+          g.strokeStyle = 'rgba(255,215,0,.95)'; g.lineWidth = 3.2;
+          g.beginPath(); g.arc(bx, by, pulse, 0, Math.PI * 2); g.stroke();
+          g.shadowBlur = 9;
+          g.strokeStyle = 'rgba(255,240,140,.55)'; g.lineWidth = 1.4;
+          g.beginPath(); g.arc(bx, by, pulse + 5, 0, Math.PI * 2); g.stroke();
+          g.restore();
+          g.fillStyle = '#fff275';
+          g.beginPath(); g.arc(bx, by, rad * 0.72, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = '#b77900'; g.lineWidth = 1.4;
+          g.beginPath(); g.arc(bx, by, rad * 0.72, 0, Math.PI * 2); g.stroke();
+        } else {
+          if (st === 'locked' && g.setLineDash) g.setLineDash([3, 3]);
+          // a faint halo so a locked ring still reads as a ring, not as one of
+          // the many small POI dots it sits among
+          g.save();
+          g.strokeStyle = 'rgba(160,138,82,.28)'; g.lineWidth = 5;
+          g.beginPath(); g.arc(bx, by, rad, 0, Math.PI * 2); g.stroke();
+          g.restore();
+          g.strokeStyle = ringCol; g.lineWidth = 2.2;
+          g.beginPath(); g.arc(bx, by, rad, 0, Math.PI * 2); g.stroke();
+          if (g.setLineDash) g.setLineDash([]);
+          g.fillStyle = st === 'locked' ? 'rgba(96,76,32,.92)'
+            : st === 'done' ? 'rgba(12,8,22,.9)' : '#d8b24a';
+          g.beginPath(); g.arc(bx, by, rad * 0.58, 0, Math.PI * 2); g.fill();
+          if (st === 'done') {
+            g.strokeStyle = '#9fb0c8'; g.lineWidth = 1.6;
+            g.beginPath(); g.moveTo(bx - 2.4, by + 0.2); g.lineTo(bx - 0.6, by + 2); g.lineTo(bx + 2.6, by - 2.2); g.stroke();
+          } else if (st === 'locked') {
+            // a small padlock shackle, drawn rather than an emoji so it reads at 11 px
+            g.strokeStyle = '#e6cd8e'; g.lineWidth = 1.5;
+            g.beginPath(); g.arc(bx, by - 1.3, 1.9, Math.PI, 0); g.stroke();
+            g.strokeRect(bx - 2.3, by - 1.3, 4.6, 3.8);
+          }
         }
       } else {
         g.beginPath();
@@ -921,9 +985,21 @@ GAME.hud = (function () {
           if (mb[i].name) { g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.2; g.stroke(); }
         }
       }
-      if (named && mb[i].name) {
-        var prefix = mb[i].kind === 'main' ? '★ ' : '';
-        label(prefix + mb[i].name, bx + (mb[i].kind === 'main' ? 10 : 8), by, mb[i].done ? 'rgba(207,230,255,.6)' : (mb[i].kind === 'main' ? '#ffd700' : mb[i].color), mb[i].kind === 'main' ? 11 : 10);
+      var mState = mb[i].kind === 'main' ? (mb[i].state || 'open') : null;
+      var mNext = mState === 'next';
+      // The next job always gets its act tag — that is the one marker the
+      // player is actually aiming for. Locked ones stay quiet at city zoom
+      // and only earn a full name once the map is zoomed in.
+      var showM = mb[i].kind === 'main' && (mNext || mapZoom >= 1.5 || cv.width >= 700);
+      if (named && mb[i].name && showM !== false && (mb[i].kind !== 'main' || showM)) {
+        var isM = mb[i].kind === 'main';
+        // At city zoom an act tag is enough; full mission names used to lie
+        // across half the map and bury the shop labels underneath them.
+        var text = isM ? ('★ A' + (mb[i].act || '?') + (mapZoom >= 1.5 ? ' · ' + mb[i].name : '')) : mb[i].name;
+        var textCol = isM ? (mState === 'locked' ? 'rgba(196,170,105,.75)'
+          : mState === 'done' ? 'rgba(160,176,200,.65)' : '#ffe14f')
+          : mb[i].done ? 'rgba(207,230,255,.6)' : mb[i].color;
+        label(text, bx + (isM ? 13 : 8), by, textCol, isM ? (mNext ? 13 : 11) : 10);
       }
     }
     // labelled POI badges
@@ -1049,6 +1125,27 @@ GAME.hud = (function () {
       g.stroke();
       g.globalAlpha = 1;
     });
+    // Main jobs get a last pass above shops, businesses and their labels.
+    // They were drawn early and got painted over; the chain then looked as
+    // if half its rings had gone missing at city zoom.
+    if (catVis('objective') && mb) {
+      for (var mi = 0; mi < mb.length; mi++) {
+        if (mb[mi].kind !== 'main') continue;
+        var mst = mb[mi].state || 'open';
+        if (mst !== 'next') continue;
+        var mx = w2mx(mb[mi].x), my = w2my(mb[mi].z);
+        // The act badge sits on top of the ring so the player can read which
+        // chapter of Lola's story the marker belongs to at a glance.
+        g.save();
+        g.font = '800 10px "Segoe UI", Arial, sans-serif';
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.lineWidth = 3; g.strokeStyle = 'rgba(8,4,18,.9)';
+        g.strokeText('A' + (mb[mi].act || '?'), mx, my);
+        g.fillStyle = '#3a2a00';
+        g.fillText('A' + (mb[mi].act || '?'), mx, my);
+        g.restore();
+      }
+    }
     // player arrow
     var h = P.inCar && P.car ? P.car.heading : P.heading;
     g.save();
@@ -1364,20 +1461,35 @@ GAME.hud = (function () {
     g.fillStyle = color;
     g.beginPath(); g.arc(lx, lz, 4.2 / mmZoom, 0, Math.PI * 2); g.fill();
     g.strokeStyle = '#ff3b3b'; g.lineWidth = 1.8 / mmZoom;
-    g.beginPath(); g.arc(lx, lz, (6.4 + 1.2 * Math.sin(GAME.time * 5)) / mmZoom, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(lx, lz, (6.4 + 1.2 * Math.sin(uiT() * 5)) / mmZoom, 0, Math.PI * 2); g.stroke();
   }
-  function mainBlip(x, z) {
+  function mainBlip(x, z, state) {
     var g = mmG, lx = (x - mmPx) * MAP_S, lz = (z - mmPz) * MAP_S;
     var rim = 80 / mmZoom, l = Math.sqrt(lx * lx + lz * lz);
     if (l > rim) { lx *= rim / l; lz *= rim / l; }
-    // Outer glowing gold pulse ring
-    g.strokeStyle = '#ffd700'; g.lineWidth = 2.4 / mmZoom;
-    g.beginPath(); g.arc(lx, lz, (7.4 + 2.0 * Math.sin(GAME.time * 6)) / mmZoom, 0, Math.PI * 2); g.stroke();
-    // Inner gold core
-    g.fillStyle = '#fff275';
-    g.beginPath(); g.arc(lx, lz, 4.8 / mmZoom, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#b77900'; g.lineWidth = 1.0 / mmZoom;
-    g.beginPath(); g.arc(lx, lz, 4.8 / mmZoom, 0, Math.PI * 2); g.stroke();
+    var st = state || 'open';
+    var next = st === 'next', locked = st === 'locked', done = st === 'done';
+    var col = locked ? '#a08a52' : done ? '#7f8fa8' : '#ffd700';
+    if (next) {
+      // the one job you can walk into right now: it glows on the radar too,
+      // otherwise the player has to open the map to find out where to go
+      g.save();
+      g.shadowColor = '#ffd700'; g.shadowBlur = 12 / mmZoom;
+      g.strokeStyle = col; g.lineWidth = 3 / mmZoom;
+      g.beginPath();
+      g.arc(lx, lz, (8.6 + 2.4 * Math.sin(uiT() * 6)) / mmZoom, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+    } else {
+      if (locked && g.setLineDash) g.setLineDash([3 / mmZoom, 3 / mmZoom]);
+      g.strokeStyle = col; g.lineWidth = 1.8 / mmZoom;
+      g.beginPath(); g.arc(lx, lz, 6.4 / mmZoom, 0, Math.PI * 2); g.stroke();
+      if (g.setLineDash) g.setLineDash([]);
+    }
+    g.fillStyle = next ? '#fff275' : locked ? 'rgba(20,15,6,.85)' : done ? 'rgba(12,8,22,.9)' : '#d8b24a';
+    g.beginPath(); g.arc(lx, lz, 4.3 / mmZoom, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = col; g.lineWidth = 0.9 / mmZoom;
+    g.beginPath(); g.arc(lx, lz, 4.3 / mmZoom, 0, Math.PI * 2); g.stroke();
   }
   // airport + helipad landmarks: a ringed cyan blip so they stand out on the radar
   function landmark(x, z) {
@@ -1423,7 +1535,7 @@ GAME.hud = (function () {
         var rim = 80 / mmZoom, l = Math.sqrt(lx * lx + lz * lz);
         if (l > rim) { lx *= rim / l; lz *= rim / l; }
         g2.strokeStyle = pb.color; g2.lineWidth = 2.2 / mmZoom;
-        g2.beginPath(); g2.arc(lx, lz, (7.0 + 1.4 * Math.sin(GAME.time * 4 + pbi)) / mmZoom, 0, Math.PI * 2); g2.stroke();
+        g2.beginPath(); g2.arc(lx, lz, (7.0 + 1.4 * Math.sin(uiT() * 4 + pbi)) / mmZoom, 0, Math.PI * 2); g2.stroke();
         g2.fillStyle = '#ffffff';
         g2.beginPath(); g2.arc(lx, lz, 4.0 / mmZoom, 0, Math.PI * 2); g2.fill();
         g2.fillStyle = pb.color;
@@ -1439,7 +1551,7 @@ GAME.hud = (function () {
         var arim = 80 / mmZoom, al = Math.sqrt(alx * alx + alz * alz);
         if (al > arim) { alx *= arim / al; alz *= arim / al; }
         g3.strokeStyle = ab.color; g3.lineWidth = 2.0 / mmZoom;
-        g3.beginPath(); g3.arc(alx, alz, (6.0 + 1.2 * Math.sin(GAME.time * 3 + abi)) / mmZoom, 0, Math.PI * 2); g3.stroke();
+        g3.beginPath(); g3.arc(alx, alz, (6.0 + 1.2 * Math.sin(uiT() * 3 + abi)) / mmZoom, 0, Math.PI * 2); g3.stroke();
         g3.fillStyle = '#00e5ff';
         g3.beginPath(); g3.arc(alx, alz, 3.2 / mmZoom, 0, Math.PI * 2); g3.fill();
       }
@@ -1456,7 +1568,7 @@ GAME.hud = (function () {
           var rim = 80 / mmZoom, l = Math.sqrt(lx * lx + lz * lz);
           if (l > rim) { lx *= rim / l; lz *= rim / l; }
           g2.strokeStyle = sbp.color; g2.lineWidth = 2.0 / mmZoom;
-          g2.beginPath(); g2.arc(lx, lz, (6.2 + 1.2 * Math.sin(GAME.time * 5 + sbi)) / mmZoom, 0, Math.PI * 2); g2.stroke();
+          g2.beginPath(); g2.arc(lx, lz, (6.2 + 1.2 * Math.sin(uiT() * 5 + sbi)) / mmZoom, 0, Math.PI * 2); g2.stroke();
           g2.fillStyle = '#ffffff';
           g2.beginPath(); g2.arc(lx, lz, 3.6 / mmZoom, 0, Math.PI * 2); g2.fill();
           g2.fillStyle = sbp.color;
@@ -1478,6 +1590,16 @@ GAME.hud = (function () {
     }
     // active mission route (race checkpoints / current delivery stop)
     var mroute = catVis('objective') ? GAME.missions.getRoutePoints() : null;
+    var mobj = GAME.missions.getObjectivePoint();
+    if (mobj) {
+      var mobjR = 6 + 1.8 * Math.sin(uiT() * 5);
+      g.strokeStyle = 'rgba(255,225,79,.9)'; g.lineWidth = 1.8 / zoom;
+      var moX = (mobj[0] - px) * MAP_S, moZ = (mobj[1] - pz) * MAP_S;
+      var moRim = 80 / zoom, moL = Math.sqrt(moX * moX + moZ * moZ);
+      if (moL > moRim) { moX *= moRim / moL; moZ *= moRim / moL; }
+      g.beginPath(); g.arc(moX, moZ, mobjR / zoom, 0, Math.PI * 2); g.stroke();
+      blip(mobj[0], mobj[1], '#ffe14f', 4.5 / zoom);
+    }
     if (mroute && mroute.length) {
       g.strokeStyle = 'rgba(255,138,61,.95)';
       g.lineWidth = RADAR_ROUTE_W / zoom;
@@ -1485,8 +1607,6 @@ GAME.hud = (function () {
       g.moveTo(0, 0);
       for (var mr = 0; mr < mroute.length; mr++) g.lineTo((mroute[mr][0] - px) * MAP_S, (mroute[mr][1] - pz) * MAP_S);
       g.stroke();
-      var mobj = GAME.missions.getObjectivePoint();
-      if (mobj) blip(mobj[0], mobj[1], '#ffe14f', 4.5 / zoom);
     }
     // nav route — same rule as the big map: an empty path strokes nothing,
     // the destination blip alone tells the story
@@ -1506,7 +1626,7 @@ GAME.hud = (function () {
     var mb = GAME.missions.getBlips();
     for (var i = 0; i < mb.length; i++) {
       if (mb[i].kind && !catVis(mb[i].kind)) continue;
-      if (mb[i].kind === 'main') mainBlip(mb[i].x, mb[i].z);
+      if (mb[i].kind === 'main') mainBlip(mb[i].x, mb[i].z, mb[i].state);
       else blip(mb[i].x, mb[i].z, mb[i].color, mb[i].size);
     }
     // whatever is going on in the street near you (streetlife.js)
@@ -1541,7 +1661,7 @@ GAME.hud = (function () {
         g.strokeStyle = 'rgba(255,100,60,' + U.clamp(0.9 - (GAME.time - hotR[hr].t) / 200, 0.2, 0.9).toFixed(2) + ')';
         g.lineWidth = 1.8 / zoom;
         g.beginPath();
-        g.arc(hx, hz, (5 + 1.4 * Math.sin(GAME.time * 5 + hr)) / zoom, 0, Math.PI * 2);
+        g.arc(hx, hz, (5 + 1.4 * Math.sin(uiT() * 5 + hr)) / zoom, 0, Math.PI * 2);
         g.stroke();
       }
     }
@@ -2115,7 +2235,9 @@ GAME.hud = (function () {
         mapCur = GAME.controls && GAME.controls.usingPad() ? { x: you.x, z: you.z } : null;
         mapHint();
         drawBigMap();
+        startMapLoop();
       } else {
+        stopMapLoop();
         mapCur = null;
         el.bigmap.width = el.bigmap.height = 0;
         if (!GAME.paused) GAME.audio.resume(); // don't leave the context suspended
